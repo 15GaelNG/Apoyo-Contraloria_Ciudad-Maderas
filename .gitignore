@@ -1,0 +1,41 @@
+# Datos y bases (nunca se suben)
+*.xlsx
+*.xlsm
+*.xlsb
+*.xls
+*.csv
+*.pkl
+*.xml
+*.pdf
+*.docx
+*.zip
+*.tar
+*.mp4
+*.mp3
+*.ogg
+*.jpg
+*.png
+frames.*
+
+# Carpetas de trabajo de las herramientas (se conservan solo sus LEEME)
+**/insumos/**/*.json
+**/trabajo/*
+!**/trabajo/LEEME.txt
+**/reportes/*
+!**/reportes/LEEME.txt
+**/salida/
+
+# Python
+__pycache__/
+*.pyc
+
+# Secretos y entorno
+.env
+*.token
+credenciales*
+
+# Temporales de Office / sistema
+~$*
+Thumbs.db
+desktop.ini
+.DS_Store

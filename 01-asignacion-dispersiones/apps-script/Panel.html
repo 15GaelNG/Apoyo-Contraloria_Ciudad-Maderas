@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html>
+<head>
+<base target="_blank">
+<style>
+  body { font-family: Arial, sans-serif; font-size: 13px; color: #202124; margin: 0; padding: 12px; }
+  h2 { font-size: 16px; color: #002060; margin: 2px 0 12px; }
+  .card { border: 1px solid #dadce0; border-radius: 8px; padding: 10px; margin-bottom: 10px; }
+  .titulo { font-weight: bold; color: #002060; margin-bottom: 6px; }
+  .paso { display: inline-block; background: #002060; color: #fff; border-radius: 50%; width: 18px; height: 18px; text-align: center; line-height: 18px; font-size: 11px; margin-right: 6px; }
+  .ok { color: #188038; }
+  .no { color: #b06000; }
+  .aviso { background: #fef7e0; border: 1px solid #f9ab00; border-radius: 6px; padding: 8px; margin: 6px 0; }
+  .error { background: #fce8e6; border: 1px solid #d93025; border-radius: 6px; padding: 8px; margin: 6px 0; }
+  .exito { background: #e6f4ea; border: 1px solid #188038; border-radius: 6px; padding: 8px; margin: 6px 0; }
+  button { background: #002060; color: #fff; border: 0; border-radius: 6px; padding: 8px 12px; font-size: 13px; cursor: pointer; }
+  button.sec { background: #fff; color: #002060; border: 1px solid #002060; padding: 5px 10px; font-size: 12px; }
+  button:disabled { opacity: .5; cursor: default; }
+  input[type=text], input[type=date] { width: 100%; box-sizing: border-box; padding: 6px; border: 1px solid #dadce0; border-radius: 4px; font-size: 12px; }
+  .fila { display: flex; justify-content: space-between; align-items: center; margin: 4px 0; gap: 6px; }
+  .peq { font-size: 11px; color: #5f6368; }
+  .quitar { color: #d93025; cursor: pointer; font-size: 11px; }
+  details > summary { cursor: pointer; font-weight: bold; color: #002060; }
+  ul { margin: 4px 0; padding-left: 18px; }
+  a { color: #1a73e8; }
+</style>
+</head>
+<body>
+<h2>Asignación de dispersiones</h2>
+
+<div class="card">
+  <div class="titulo"><span class="paso">1</span>Día de la asignación</div>
+  <input type="date" id="fecha" onchange="cargar()">
+  <div id="diaLargo" class="peq" style="margin-top:4px"></div>
+</div>
+
+<div class="card">
+  <div class="titulo"><span class="paso">2</span>Bases del CRM</div>
+  <div id="bases" class="peq">Revisando…</div>
+</div>
+
+<div class="card">
+  <div class="titulo"><span class="paso">3</span>Archivo de asignaciones del mes</div>
+  <div id="asig" class="peq">Revisando…</div>
+</div>
+
+<div class="card">
+  <div class="titulo"><span class="paso">4</span>¿Quién trabaja hoy?</div>
+  <div id="personal" class="peq">Revisando…</div>
+  <div class="fila" style="margin-top:8px">
+    <input type="text" id="nuevo" placeholder="Agregar persona (nombre completo)">
+    <button class="sec" onclick="agregar()">Agregar</button>
+  </div>
+</div>
+
+<div class="card">
+  <div class="titulo"><span class="paso">5</span>Generar</div>
+  <button id="btnGenerar" onclick="generar()" style="width:100%">Generar asignación</button>
+  <div id="resultado"></div>
+</div>
+
+<div class="card">
+  <div class="titulo"><span class="paso">6</span>Pasar al archivo del mes</div>
+  <div class="peq">Revisa la hoja <b>ASIGNACION DEL DIA</b> y, si está bien, pásala a la hoja del día del archivo de asignaciones. Se guarda directo en el Excel (.xlsx) y su versión anterior queda respaldada en el historial de versiones de Drive.</div>
+  <button id="btnPasar" onclick="pasar('revisar')" style="width:100%;margin-top:6px">Pasar a la hoja del día</button>
+  <div id="pasarMsg"></div>
+</div>
+
+<details class="card" id="detCfg">
+  <summary>Configuración (solo si cambian las carpetas)</summary>
+  <p class="peq">Pega los enlaces de Google Drive tal cual los copias del navegador.</p>
+  <label class="peq">Carpeta de bases del CRM (solo si NO se usa la carpeta Asignaciones)</label>
+  <input type="text" id="cfgBases">
+  <label class="peq">Carpeta "Asignaciones Comisiones" (la que tiene 2026, 2027…)</label>
+  <input type="text" id="cfgAsig">
+  <label class="peq">Archivo SEGUIMIENTO DE INCIDENCIAS</label>
+  <input type="text" id="cfgInc">
+  <div style="margin-top:8px"><button class="sec" onclick="guardarCfg()">Guardar configuración</button></div>
+  <div id="cfgMsg"></div>
+</details>
+
+<div id="ultima" class="peq"></div>
+
+<script>
+var estado = null;
+
+function dos(n) { return (n < 10 ? '0' : '') + n; }
+function hoyIso() { var d = new Date(); return d.getFullYear() + '-' + dos(d.getMonth() + 1) + '-' + dos(d.getDate()); }
+function esc(t) {
+  return String(t == null ? '' : t).replace(/[&<>"]/g, function (c) {
+    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c];
+  });
+}
+function $(id) { return document.getElementById(id); }
+
+function cargar() {
+  $('bases').innerHTML = 'Revisando…';
+  $('asig').innerHTML = 'Revisando… (la primera vez tarda unos segundos)';
+  $('resultado').innerHTML = '';
+  google.script.run
+    .withSuccessHandler(pintar)
+    .withFailureHandler(function (e) { $('bases').innerHTML = '<div class="error">' + esc(e.message) + '</div>'; $('asig').innerHTML = ''; })
+    .panelEstado($('fecha').value);
+}
+
+function pintar(r) {
+  estado = r;
+  $('diaLargo').innerHTML = 'Se trabajará el <b>' + esc(r.diaLargo) + '</b> (hoja <b>' + esc(r.dia) + '</b>).';
+
+  var h = '';
+  if (r.errorBases) {
+    h = '<div class="error">' + esc(r.errorBases) + '</div>';
+  } else {
+    h += '<div>Sube las descargas del CRM, tal cual salen, a la carpeta <a href="' + esc(r.carpeta.url) + '"><b>' + esc(r.carpeta.nombre) + '</b></a>.</div><ul>';
+    r.bases.forEach(function (b) {
+      h += '<li>' + (b.archivo ? '<span class="ok">✔</span> ' : '<span class="no">○</span> ') + esc(b.etiqueta) +
+        (b.archivo ? '' : ' <span class="no">(falta)</span>') + '</li>';
+    });
+    h += '</ul>';
+    if (r.otros && r.otros.length) h += '<div>Otros archivos en la carpeta (se revisarán por sus columnas): ' + esc(r.otros.join(', ')) + '</div>';
+    h += '<button class="sec" onclick="cargar()">Ya subí las bases, volver a revisar</button>';
+  }
+  $('bases').innerHTML = h;
+
+  h = '';
+  if (r.raiz) {
+    h += '<div>Los archivos de cada mes se toman <b>solos</b> de la carpeta <a href="' + esc(r.raiz.url) + '"><b>' + esc(r.raiz.nombre) + '</b></a>. ' +
+      '<b>No hay que configurar nada:</b> cuando Josué suba el archivo de un mes nuevo a la carpeta de ese mes (por ejemplo <b>2026 / 12 DICIEMBRE</b>), aparece aquí automáticamente.</div>';
+  }
+  if (r.errorAsignaciones) {
+    h += '<div class="error">' + esc(r.errorAsignaciones) + '<br>Revisa el enlace en <a href="#" onclick="abrirCfg();return false;" target="_self">Configuración</a>.</div>';
+  } else {
+    if (r.hojaDelDia) {
+      var con = r.asignaciones.filter(function (a) { return a.tieneDia; })[0];
+      h += '<div class="ok" style="margin-top:6px">✔ La hoja <b>' + esc(r.dia) + '</b> está en <a href="' + esc(con.url) + '">' + esc(con.nombre) + '</a>. Ahí se pasará la asignación en el paso 6.</div>';
+    } else {
+      h += '<div class="aviso">⚠ Todavía no existe la hoja <b>' + esc(r.dia) + '</b> en ningún archivo.<br>' +
+        'Lo más seguro es que falte subir el archivo de <b>' + esc(r.mes) + '</b>: pídele a Josué que lo suba a la carpeta de ese mes y luego da clic en "volver a revisar".<br>' +
+        'Puedes generar de todos modos, pero no se podrá pasar al archivo hasta que exista esa hoja.</div>' +
+        '<button class="sec" onclick="cargar()">Volver a revisar</button>';
+    }
+    h += '<div style="margin-top:6px">Archivos detectados (los más recientes):</div><ul>';
+    r.asignaciones.forEach(function (a) {
+      h += '<li><a href="' + esc(a.url) + '">' + esc(a.nombre) + '</a>' + (a.carpeta ? ' <span class="peq">(' + esc(a.carpeta) + ')</span>' : '') + '</li>';
+    });
+    h += '</ul>';
+  }
+  h += r.errorIncidencias ? '<div class="error">' + esc(r.errorIncidencias) + '</div>'
+    : '<div>Incidencias: <a href="' + esc(r.incidencias.url) + '">' + esc(r.incidencias.nombre) + '</a></div>';
+  $('asig').innerHTML = h;
+  $('btnPasar').textContent = 'Pasar a la hoja ' + r.dia;
+  $('pasarMsg').innerHTML = '';
+
+  pintarPersonal();
+
+  $('cfgBases').value = r.config.bases;
+  $('cfgAsig').value = r.config.asignaciones;
+  $('cfgInc').value = r.config.incidencias;
+
+  $('ultima').innerHTML = r.ultima ? 'Última corrida: ' + esc(r.ultima.fecha) + ' · ' + esc(r.ultima.usuario) + ' · ' + esc(r.ultima.resultado) : '';
+}
+
+function pintarPersonal() {
+  var h = '';
+  if (!estado.personal.length) h = '<div class="aviso">Agrega a las personas que dispersan.</div>';
+  estado.personal.forEach(function (p, i) {
+    h += '<div class="fila"><label><input type="checkbox" ' + (p.activo ? 'checked' : '') +
+      ' onchange="alternar(' + i + ', this.checked)"> ' + esc(p.nombre) + '</label>' +
+      '<span class="quitar" onclick="quitar(' + i + ')">quitar</span></div>';
+  });
+  var n = estado.personal.filter(function (p) { return p.activo; }).length;
+  h += '<div class="peq" style="margin-top:4px">Se repartirá en partes iguales entre <b>' + n + '</b> persona' + (n === 1 ? '' : 's') + '.</div>';
+  $('personal').innerHTML = h;
+}
+
+function guardarPersonal() {
+  google.script.run.withFailureHandler(function (e) { alertaPersonal(e.message); }).guardarPersonal(estado.personal);
+}
+function alertaPersonal(m) { $('personal').insertAdjacentHTML('beforeend', '<div class="error">' + esc(m) + '</div>'); }
+function alternar(i, v) { estado.personal[i].activo = v; pintarPersonal(); guardarPersonal(); }
+function quitar(i) { estado.personal.splice(i, 1); pintarPersonal(); guardarPersonal(); }
+function agregar() {
+  var n = $('nuevo').value.trim();
+  if (!n) return;
+  estado.personal.push({ nombre: n.toUpperCase(), activo: true });
+  $('nuevo').value = '';
+  pintarPersonal();
+  guardarPersonal();
+}
+
+function generar() {
+  if (!estado) return;
+  if (!estado.personal.some(function (p) { return p.activo; })) {
+    $('resultado').innerHTML = '<div class="error">Marca al menos a una persona en el paso 4.</div>';
+    return;
+  }
+  $('btnGenerar').disabled = true;
+  $('resultado').innerHTML = '<div class="peq" style="margin-top:6px">Generando… puede tardar uno o dos minutos. No cierres este panel.</div>';
+  google.script.run
+    .withSuccessHandler(function (r) {
+      $('btnGenerar').disabled = false;
+      if (!r.ok) { $('resultado').innerHTML = '<div class="error">No se pudo generar: ' + esc(r.error) + '</div>'; return; }
+      var h = '<div class="exito"><b>Listo.</b> ' + r.asignados + ' lotes asignados y ' + r.excluidos + ' excluidos.<ul>';
+      r.porPersona.forEach(function (p) { h += '<li>' + esc(p[0]) + ': <b>' + p[1] + '</b></li>'; });
+      h += '</ul>Revisa la hoja <b>ASIGNACION DEL DIA</b> y luego usa el <b>paso 6</b> para pasarla a la hoja <b>' + esc(r.dia) + '</b>.</div>';
+      if (r.avisos.length) h += '<div class="aviso"><b>Avisos:</b><ul><li>' + r.avisos.map(esc).join('</li><li>') + '</li></ul></div>';
+      $('resultado').innerHTML = h;
+    })
+    .withFailureHandler(function (e) {
+      $('btnGenerar').disabled = false;
+      $('resultado').innerHTML = '<div class="error">No se pudo generar: ' + esc(e.message) + '</div>';
+    })
+    .generarDesdePanel($('fecha').value);
+}
+
+function pasar(modo) {
+  $('btnPasar').disabled = true;
+  $('pasarMsg').innerHTML = '<div class="peq" style="margin-top:6px">' + (modo === 'revisar' ? 'Revisando la hoja del día…' : 'Guardando en el archivo del mes… puede tardar un minuto. No cierres este panel.') + '</div>';
+  google.script.run
+    .withSuccessHandler(function (r) {
+      $('btnPasar').disabled = false;
+      if (r.necesitaConfirmar) {
+        $('pasarMsg').innerHTML = '<div class="aviso">La hoja <b>' + esc(r.hoja) + '</b> de <b>' + esc(r.archivo) + '</b> ya tiene <b>' + r.ocupadas + '</b> filas. ¿Qué hago con las <b>' + r.filas + '</b> filas nuevas?' +
+          '<div class="fila" style="margin-top:6px"><button class="sec" onclick="pasar(\'agregar\')">Agregar abajo</button><button class="sec" onclick="pasar(\'reemplazar\')">Reemplazar lo que hay</button></div></div>';
+        return;
+      }
+      if (modo === 'revisar') { pasar('reemplazar'); return; }
+      $('pasarMsg').innerHTML = '<div class="exito"><b>Listo.</b> Se pasaron <b>' + r.filas + '</b> filas a la hoja <b>' + esc(r.hoja) + '</b> de <a href="' + esc(r.url) + '">' + esc(r.archivo) + '</a>. Si lo tienes abierto, recárgalo para verlas.</div>';
+    })
+    .withFailureHandler(function (e) {
+      $('btnPasar').disabled = false;
+      $('pasarMsg').innerHTML = '<div class="error">' + esc(e.message) + '</div>';
+    })
+    .pasarAHojaDelDia($('fecha').value, modo);
+}
+
+function abrirCfg() { $('detCfg').open = true; $('cfgAsig').focus(); }
+
+function guardarCfg() {
+  $('cfgMsg').innerHTML = '<div class="peq">Revisando enlaces…</div>';
+  google.script.run
+    .withSuccessHandler(function () { $('cfgMsg').innerHTML = '<div class="exito">Configuración guardada.</div>'; cargar(); })
+    .withFailureHandler(function (e) { $('cfgMsg').innerHTML = '<div class="error">' + esc(e.message) + '</div>'; })
+    .guardarConfiguracion({ bases: $('cfgBases').value, asignaciones: $('cfgAsig').value, incidencias: $('cfgInc').value });
+}
+
+$('fecha').value = hoyIso();
+cargar();
+</script>
+</body>
+</html>

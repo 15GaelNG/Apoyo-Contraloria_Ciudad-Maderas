@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html>
+<head>
+<base target="_top">
+<style>
+  body { font-family: Arial, sans-serif; font-size: 13px; color: #222; margin: 0; padding: 14px 18px; }
+  h3 { color: #1F3864; margin: 0 0 6px; font-size: 15px; }
+  .paso { background: #F3F6FB; border-left: 4px solid #1F3864; padding: 8px 10px; margin: 8px 0; }
+  .paso b { color: #1F3864; }
+  button { background: #1F3864; color: #fff; border: 0; border-radius: 4px; padding: 8px 16px; font-size: 13px; cursor: pointer; }
+  button.sec { background: #fff; color: #1F3864; border: 1px solid #1F3864; }
+  button:disabled { background: #9AA7BD; cursor: default; }
+  table { border-collapse: collapse; width: 100%; margin-top: 6px; font-size: 12px; }
+  th { background: #1F3864; color: #fff; text-align: left; padding: 4px 6px; position: sticky; top: 0; }
+  td { border-bottom: 1px solid #E3E7EE; padding: 4px 6px; vertical-align: top; }
+  .num { text-align: right; white-space: nowrap; }
+  .ok { color: #38761D; } .err { color: #B00020; } .aviso { color: #7F6000; }
+  tr.fok td { background: #EAF4E4; } tr.faviso td { background: #FFF6D9; } tr.ferr td { background: #FBE3E6; }
+  #tabla { max-height: 330px; overflow: auto; }
+  .chico { font-size: 11px; color: #555; }
+</style>
+</head>
+<body>
+  <h3>Validar facturas (XML) contra el SAT y el Drive</h3>
+  <div class="paso"><b>Paso 1.</b> Del correo, descarga los <b>XML</b> de las facturas a tu carpeta de <i>Descargas</i> (el PDF no sirve: la información está en el XML).</div>
+  <div class="paso"><b>Paso 2.</b> Selecciónalos aquí (puedes elegir varios a la vez con Ctrl):<br>
+    <input type="file" id="archivos" accept=".xml,text/xml" multiple>
+  </div>
+  <div id="estado"></div>
+  <div id="tabla"></div>
+  <div style="margin-top:10px; display:flex; gap:8px; align-items:center;">
+    <button id="btnRegistrar" disabled onclick="registrar()">Registrar en el Drive las marcadas</button>
+    <button class="sec" onclick="google.script.host.close()">Cerrar</button>
+    <span class="chico">Registra CARGADA, NO. FACTURA y FECHA DE CARGA solo en celdas vacías.</span>
+  </div>
+
+<script>
+<?!= codigoCliente ?>
+
+var resultados = [];
+function fmt(n) { return Number(n).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+function esc(t) { return String(t === undefined || t === null ? '' : t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+function estado(html, clase) { document.getElementById('estado').innerHTML = '<p class="' + (clase || '') + '">' + html + '</p>'; }
+function noFactura(f) { return f.serie && f.folio ? f.serie + ' - ' + f.folio : (f.folio || f.uuid); }
+
+function leer(archivo) {
+  return new Promise(function (ok) {
+    var l = new FileReader();
+    l.onload = function () { ok(cxfParsearXml(l.result, archivo.name)); };
+    l.onerror = function () { ok({ archivo: archivo.name, error: 'No se pudo leer el archivo.' }); };
+    l.readAsText(archivo, 'UTF-8');
+  });
+}
+
+document.getElementById('archivos').addEventListener('change', function (e) {
+  var lista = Array.prototype.slice.call(e.target.files || []);
+  if (!lista.length) return;
+  document.getElementById('tabla').innerHTML = '';
+  document.getElementById('btnRegistrar').disabled = true;
+  estado('Leyendo ' + lista.length + ' archivo(s)…');
+  Promise.all(lista.map(leer)).then(function (facturas) {
+    var vistos = {};
+    facturas = facturas.filter(function (f) { if (!f.uuid) return true; if (vistos[f.uuid]) return false; vistos[f.uuid] = 1; return true; });
+    estado('Consultando ' + facturas.length + ' factura(s) en el SAT y buscando en el Drive… (unos segundos por factura)');
+    google.script.run.withSuccessHandler(mostrar).withFailureHandler(function (er) { estado(er.message, 'err'); })
+      .validarFacturas(facturas);
+  });
+});
+
+function mostrar(res) {
+  resultados = res;
+  var html = '<table><tr><th></th><th>Factura</th><th>Emisor</th><th>Empresa</th><th class="num">Total</th><th>SAT</th><th>Solicitud</th><th>Resultado</th></tr>';
+  var buenas = 0, registrables = 0;
+  res.forEach(function (r, i) {
+    var f = r.factura, s = r.sat || {}, clase = r.ok ? 'fok' : (r.factura.error || /cancel/i.test(s.estado || '') ? 'ferr' : 'faviso');
+    if (r.ok) buenas++;
+    if (r.registrable) registrables++;
+    html += '<tr class="' + clase + '"><td>' + (r.registrable ? '<input type="checkbox" class="sel" data-i="' + i + '" checked>' : '') + '</td>' +
+      '<td><b>' + esc(f.error ? f.archivo : noFactura(f)) + '</b><br><span class="chico">' + esc(f.uuid || '') + '</span></td>' +
+      '<td>' + esc(f.nombreEmisor || '') + '<br><span class="chico">' + esc(f.rfcEmisor || '') + '</span></td>' +
+      '<td>' + esc((f.rfcReceptor || '').slice(0, 3)) + '<br><span class="chico">' + esc(f.rfcReceptor || '') + '</span></td>' +
+      '<td class="num">' + (f.total ? fmt(f.total) + ' ' + esc(f.moneda) : '') + '</td>' +
+      '<td>' + (s.estado ? (/vigente/i.test(s.estado) ? '<span class="ok">✔ ' : '<span class="err">✖ ') + esc(s.estado) + '</span>' : '<span class="aviso">sin respuesta</span>') + '</td>' +
+      '<td>' + esc(r.solicitud) + '</td><td>' + esc(r.mensaje) + '</td></tr>';
+  });
+  html += '</table>';
+  document.getElementById('tabla').innerHTML = html;
+  estado('<b>' + buenas + '</b> de ' + res.length + ' factura(s) correctas. ' +
+         (registrables ? 'Después de cargarlas en CxP, deja marcadas las que quieras registrar y da clic en <b>Registrar en el Drive</b>.' : 'No hay nada que registrar.') +
+         ' La evidencia quedó en la hoja VALIDACION_FACTURAS.', buenas === res.length ? 'ok' : 'aviso');
+  document.getElementById('btnRegistrar').disabled = !registrables;
+}
+
+function registrar() {
+  var sel = Array.prototype.slice.call(document.querySelectorAll('.sel:checked')).map(function (c) { return resultados[Number(c.getAttribute('data-i'))]; });
+  if (!sel.length) { estado('No marcaste ninguna factura.', 'aviso'); return; }
+  var b = document.getElementById('btnRegistrar'); b.disabled = true; b.textContent = 'Registrando…';
+  google.script.run.withSuccessHandler(function (r) {
+    estado('Listo: se registraron <b>' + r.registradas + '</b> solicitud(es) en el Drive.' +
+           (r.omitidas.length ? '<br><span class="aviso">No se registraron: ' + esc(r.omitidas.join('; ')) + '</span>' : ''), 'ok');
+    b.textContent = 'Registrado';
+  }).withFailureHandler(function (er) { estado(er.message, 'err'); b.disabled = false; b.textContent = 'Registrar en el Drive las marcadas'; })
+    .registrarFacturas(sel);
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html>
+<head>
+<base target="_top">
+<style>
+  body { font-family: Arial, sans-serif; font-size: 13px; color: #222; padding: 14px 18px; }
+  h3 { color: #1F3864; margin: 0 0 8px; font-size: 15px; }
+  select, input { font-size: 13px; padding: 4px; margin-right: 6px; }
+  button { background: #1F3864; color: #fff; border: 0; border-radius: 4px; padding: 8px 16px; font-size: 13px; cursor: pointer; }
+  button.sec { background: #fff; color: #1F3864; border: 1px solid #1F3864; }
+  .nota { color: #555; font-size: 12px; margin: 8px 0; }
+  .ok { color: #38761D; } .err { color: #B00020; }
+</style>
+</head>
+<body>
+  <h3>Cuadre del mes</h3>
+  <div class="nota">Se compara contra la última exportación importada: <b><?= ultima || 'ninguna todavía' ?></b>.<br>
+  Si es de otro mes, primero importa la exportación de CxP del mes que vas a cuadrar.</div>
+  <p>
+    <select id="mes"></select>
+    <input id="anio" type="number" style="width:80px">
+  </p>
+  <div style="display:flex; gap:8px;">
+    <button id="btn" onclick="cuadrar()">Generar cuadre</button>
+    <button class="sec" onclick="google.script.host.close()">Cerrar</button>
+  </div>
+  <p id="estado"></p>
+<script>
+  var meses = ['ENERO','FEBRERO','MARZO','ABRIL','MAYO','JUNIO','JULIO','AGOSTO','SEPTIEMBRE','OCTUBRE','NOVIEMBRE','DICIEMBRE'];
+  var hoy = new Date(), previo = new Date(hoy.getFullYear(), hoy.getMonth() - 1, 1);
+  var sel = document.getElementById('mes');
+  meses.forEach(function (m, i) { var o = document.createElement('option'); o.value = i + 1; o.textContent = m; sel.appendChild(o); });
+  sel.value = previo.getMonth() + 1;
+  document.getElementById('anio').value = previo.getFullYear();
+  function cuadrar() {
+    var b = document.getElementById('btn'); b.disabled = true; b.textContent = 'Generando…';
+    google.script.run.withSuccessHandler(function (r) {
+      document.getElementById('estado').innerHTML = '<span class="ok">Listo: ' + r.coinciden + ' coinciden, ' + r.soloCxp + ' faltan en el Drive, ' +
+        r.soloDrive + ' solo en el Drive, ' + r.montoDistinto + ' con monto distinto. Revisa la hoja CUADRE.</span>';
+      b.disabled = false; b.textContent = 'Generar cuadre';
+    }).withFailureHandler(function (e) {
+      document.getElementById('estado').innerHTML = '<span class="err">' + e.message + '</span>'; b.disabled = false; b.textContent = 'Generar cuadre';
+    }).generarCuadre(sel.value, document.getElementById('anio').value);
+  }
+</script>
+</body>
+</html>

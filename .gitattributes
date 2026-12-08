@@ -1,0 +1,8 @@
+* text=auto
+# Archivos de Windows: se conservan con CRLF para que Excel/PowerShell/cmd los lean igual que en la PC
+*.bas text eol=crlf
+*.ps1 text eol=crlf
+*.bat text eol=crlf
+*.m   text eol=crlf
+# Los módulos VBA se guardan en ANSI (Windows-1252), como los exporta Excel
+*.bas working-tree-encoding=CP1252 diff

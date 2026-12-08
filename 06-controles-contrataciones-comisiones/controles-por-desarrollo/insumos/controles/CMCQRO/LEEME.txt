@@ -1,0 +1,1 @@
+﻿Copia del control del especialista (habitacional y comercial). La llena el boton 0 desde la carpeta de controles del servidor (columna CARPETA_CONTROLES_SERVIDOR de DESARROLLOS.csv). Una subcarpeta por desarrollo.
