@@ -21,7 +21,7 @@ El archivo de incidencias es un `.xlsx` en Drive que usan varias personas y que 
 | Copiar y pegar a mano cada fila resuelta | Solo se elige **SÍ** en la columna RESUELTA; la fila se pinta de verde al instante |
 | Riesgo de pegar en columnas equivocadas | Copia columna por columna **por nombre de encabezado** |
 | Se podía borrar una fila sin haberla copiado | Verifica que se copió bien antes de borrarla de abiertas |
-| Sin respaldo | Respaldo automático antes de guardar (se conservan `DIAS_RESPALDO` días) |
+| Sin respaldo | Respaldo automático como máximo cada hora (`MINUTOS_ENTRE_RESPALDOS`), se conservan `DIAS_RESPALDO` días |
 | Fecha de resolución a mano | Llena `FECHA DE RESOLUCION` con la fecha del día si está vacía |
 
 ## Cómo funciona
@@ -29,7 +29,7 @@ El archivo de incidencias es un `.xlsx` en Drive que usan varias personas y que 
 - Pares de pestañas configurados en `CONFIG.PARES`:
   - `INCIDENCIAS DE COMISIONES` → `INCIDENCIAS RESUELTAS` (terrenos)
   - `INCIDENCIAS CASAS` → `RESUELTA CASAS` (casas)
-- Un disparador revisa el archivo **cada minuto**. Si cambió y lleva al menos `MINUTOS_SIN_EDICION` sin que nadie lo toque, mueve las filas marcadas.
+- Un disparador revisa el archivo **cada minuto**. Si cambió y lleva al menos `SEGUNDOS_SIN_EDICION` (15 s) sin que nadie lo toque (si alguien edita, espera hasta `ESPERA_MAXIMA_SEG` dentro de la misma corrida), mueve las filas marcadas.
 - Convierte una copia temporal a Google Sheets, hace los cambios, exporta a `.xlsx` y reemplaza el contenido del original (mismo enlace).
 - Antes de guardar vuelve a revisar que nadie editó el archivo mientras corría; si alguien lo editó, no guarda y reintenta después.
 

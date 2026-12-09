@@ -6,8 +6,9 @@
  *  - En "INCIDENCIAS DE COMISIONES" (terrenos) e "INCIDENCIAS CASAS" (casas) se agrega
  *    una columna "RESUELTA" con lista desplegable (SÍ). Al marcar SÍ la fila se pinta
  *    de verde al instante (formato condicional).
- *  - Cada minuto este script revisa el archivo. Si cambió y lleva al menos
- *    MINUTOS_SIN_EDICION sin que nadie lo toque, busca las filas marcadas, las pasa a
+ *  - Cada minuto (el mínimo que permite Google) este script revisa el archivo. Si cambió
+ *    y lleva al menos SEGUNDOS_SIN_EDICION sin que nadie lo toque (si no, espera ahí
+ *    mismo unos segundos en vez de esperar al siguiente minuto), busca las filas marcadas, las pasa a
  *    su pestaña de resueltas (columna por columna, por nombre de encabezado),
  *    verifica que se copiaron bien y las borra de las abiertas.
  *  - El archivo se sigue guardando como .xlsx con la misma liga.
@@ -19,10 +20,12 @@
 
 const CONFIG = {
   // Para probar, cambia este ID por el de una COPIA del archivo.
-  // COPIA de prueba. Original: 1d2kXr4mvCJeDMyhHWBov1Rhdx6_p62Fu
+  // Archivo original. Copia de prueba: 1Pvhjq1TVMJCAnN6INy-jKD0Pd7o5RgHB
   FILE_ID: '1d2kXr4mvCJeDMyhHWBov1Rhdx6_p62Fu',
   ZONA: 'America/Mexico_City',
-  MINUTOS_SIN_EDICION: 1,       // tiempo de calma antes de tocar el archivo
+  SEGUNDOS_SIN_EDICION: 15,     // tiempo de calma antes de tocar el archivo
+  ESPERA_MAXIMA_SEG: 25,        // si alguien está editando, cuánto espera dentro de la misma corrida
+  MINUTOS_ENTRE_RESPALDOS: 60,  // respaldo completo como máximo una vez por hora (Drive además guarda versiones)
   DIAS_RESPALDO: 7,             // respaldos más viejos que esto se borran
   COLUMNA_MARCA: 'RESUELTA',
   VALOR_LISTA: 'SÍ',
@@ -129,14 +132,22 @@ function revisarIncidencias_(forzar) {
   if (!lock.tryLock(5000)) return;
   try {
     const props = PropertiesService.getScriptProperties();
-    const meta = obtenerMeta_();
+    let meta = obtenerMeta_();
 
     if (!forzar) {
       // Sin cambios desde la última revisión: no hay nada nuevo que mover.
       if (meta.modifiedTime === props.getProperty('ULTIMA_REVISADA')) return;
-      // Alguien está editando: esperar a que el archivo esté en calma.
-      const minutosQuieto = (Date.now() - new Date(meta.modifiedTime).getTime()) / 60000;
-      if (minutosQuieto < CONFIG.MINUTOS_SIN_EDICION) return;
+      // Alguien está editando: esperar aquí mismo a que el archivo esté en calma,
+      // en lugar de esperar al siguiente minuto.
+      const limite = Date.now() + CONFIG.ESPERA_MAXIMA_SEG * 1000;
+      while (true) {
+        const quieto = (Date.now() - new Date(meta.modifiedTime).getTime()) / 1000;
+        if (quieto >= CONFIG.SEGUNDOS_SIN_EDICION) break;
+        const falta = (CONFIG.SEGUNDOS_SIN_EDICION - quieto) * 1000 + 500;
+        if (Date.now() + falta > limite) return;          // sigue editando: siguiente minuto
+        Utilities.sleep(falta);
+        meta = obtenerMeta_();
+      }
     }
 
     ejecutarSobreCopia_(meta, moverTodas_);
@@ -169,6 +180,9 @@ function ejecutarSobreCopia_(meta, accion) {
 
   try {
     const ss = SpreadsheetApp.openById(tmp.id);
+    // La copia convertida puede quedar con otra zona horaria y la fecha de
+    // resolución se recorrería un día; se fija la de México.
+    ss.setSpreadsheetTimeZone(CONFIG.ZONA);
     const r = accion(ss);
 
     if (!r.cambio) {
@@ -185,16 +199,24 @@ function ejecutarSobreCopia_(meta, accion) {
       return { cambio: false, cancelado: true, logs: [] };
     }
 
-    Drive.Files.copy(
-      { name: 'RESPALDO ' + ahora_('yyyy-MM-dd HHmmss') + ' ' + meta.name, parents: [carpeta] },
-      CONFIG.FILE_ID, { supportsAllDrives: true, fields: 'id' });
+    const ultimoResp = Number(props.getProperty('ULTIMO_RESPALDO') || 0);
+    if (Date.now() - ultimoResp > CONFIG.MINUTOS_ENTRE_RESPALDOS * 60000) {
+      Drive.Files.copy(
+        { name: 'RESPALDO ' + ahora_('yyyy-MM-dd HHmmss') + ' ' + meta.name, parents: [carpeta] },
+        CONFIG.FILE_ID, { supportsAllDrives: true, fields: 'id' });
+      props.setProperty('ULTIMO_RESPALDO', String(Date.now()));
+    }
 
     const actualizado = Drive.Files.update({}, CONFIG.FILE_ID, blob,
       { supportsAllDrives: true, fields: 'id,modifiedTime' });
     props.setProperty('ULTIMA_REVISADA', actualizado.modifiedTime);
 
     registrarMovimientos_(r.logs);
-    limpiarRespaldos_(carpeta);
+    const hoyTxt = ahora_('yyyy-MM-dd');
+    if (props.getProperty('ULTIMA_LIMPIEZA') !== hoyTxt) {
+      limpiarRespaldos_(carpeta);
+      props.setProperty('ULTIMA_LIMPIEZA', hoyTxt);
+    }
     return r;
   } finally {
     try { Drive.Files.remove(tmp.id, { supportsAllDrives: true }); } catch (e) { /* sin efecto */ }
@@ -216,9 +238,16 @@ function moverResueltas_(ss, par) {
   if (ultO <= hr) return [];
   const valores = hO.getRange(hr + 1, 1, ultO - hr, encO.length).getValues();
 
-  const marcadas = [];
-  valores.forEach(function (fila, i) { if (esMarca_(fila[colMarca])) marcadas.push(i); });
-  if (!marcadas.length) return [];
+  const marcadas = [], vacias = [];
+  valores.forEach(function (fila, i) {
+    if (!esMarca_(fila[colMarca])) return;
+    const tieneDatos = fila.some(function (v, c) { return c !== colMarca && v !== '' && v !== null; });
+    if (tieneDatos) marcadas.push(i); else vacias.push(i);
+  });
+  // Filas sin datos que solo tienen el SÍ: no se mueven, solo se les quita la marca.
+  vacias.forEach(function (i) { hO.getRange(hr + 1 + i, colMarca + 1).clearContent(); });
+  const avisoVacias = vacias.map(function (i) { return { par: par.nombre, vacia: true, fila: hr + 1 + i }; });
+  if (!marcadas.length) return avisoVacias;
 
   // Mapa columna destino -> columna origen (por nombre de encabezado)
   const encD = encabezados_(hD, hr);
@@ -231,7 +260,7 @@ function moverResueltas_(ss, par) {
   });
 
   const colFR = par.fechaResolucion ? encO.indexOf(norm_(par.fechaResolucion)) : -1;
-  const hoy = hoy_();
+  const hoy = hoy_(ss);
 
   const nuevas = marcadas.map(function (i) {
     const f = valores[i].slice();
@@ -283,14 +312,14 @@ function moverResueltas_(ss, par) {
   }
 
   const iLote = encO.indexOf('LOTE'), iId = encO.indexOf('ID LOTE'), iCli = encO.indexOf('CLIENTE');
-  return marcadas.map(function (i, x) {
+  return avisoVacias.concat(marcadas.map(function (i, x) {
     const f = valores[i];
     return {
       par: par.nombre, origen: par.origen, destino: par.destino,
       filaOrigen: hr + 1 + i, filaDestino: filaIni + x,
       lote: iLote >= 0 ? f[iLote] : '', idLote: iId >= 0 ? f[iId] : '', cliente: iCli >= 0 ? f[iCli] : ''
     };
-  });
+  }));
 }
 
 /* ===================== AUXILIARES ===================== */
@@ -347,9 +376,11 @@ function clave_(v) {
   return String(v);
 }
 
-function hoy_() {
-  const p = Utilities.formatDate(new Date(), CONFIG.ZONA, 'yyyy-MM-dd').split('-');
-  return new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]));
+/** Fecha de hoy (hora de México) a las 00:00 en la zona horaria real de la hoja,
+ *  para que la celda siempre muestre el día correcto. */
+function hoy_(ss) {
+  const txt = Utilities.formatDate(new Date(), CONFIG.ZONA, 'yyyy-MM-dd');
+  return Utilities.parseDate(txt + ' 00:00:00', ss.getSpreadsheetTimeZone(), 'yyyy-MM-dd HH:mm:ss');
 }
 
 function ahora_(fmt) {
