@@ -1,0 +1,86 @@
+GUÍA DE PRUEBA · Help Desk versión 2 · 09/12/2026
+Probar en las COPIAS. Toma captura de cada resultado y guárdala en "Evidencias" del área.
+El código ya está en Apps Script (no copiar nada a mano).
+
+====================================================================
+A) SOLICITUD DE VENTAS · "Copia de TICKETS 2026"
+====================================================================
+PASO 1 · Verificar versión
+  Extensiones → Apps Script. Abre HelpDesk_API y Ventas.
+  ✔ Esperado: en la línea 3 de cada archivo dice "versión 2". Cierra la pestaña.
+
+PASO 2 · Recargar
+  Recarga la hoja (F5).
+  ✔ Esperado: aparece el menú "🎫 Help Desk".
+
+PASO 3 · Probar conexión
+  🎫 Help Desk → ⚙️ Administrador → 2. Probar conexión.
+  ✔ Esperado: "Conexión correcta ✔", tiempo en segundos (ej. 1.2 seg), tickets del área y último ticket.
+  ✖ Si dice "token venció": Administrador → 1. Guardar token (en Help Desk clic en el
+    marcador "Token HD", pegar con Ctrl+V) y repetir.
+
+PASO 4 · Preparar hojas y botón
+  Administrador → 3. Preparar hojas y botón (si Google pide permiso, aceptar).
+  ✔ Esperado:
+   - Ventana "Listo" con la explicación de las líneas de colores.
+   - Encabezados de TICKETS con su color ORIGINAL (ya no verdes/amarillos claros).
+   - Debajo de algunos encabezados, una línea gruesa:
+       VERDE   = automática (RESUELTO, ASIGNACIÓN, FECHA DE ULTIMA RESPUESTA,
+                 ULTIMA RESPUESTA DE AGENTE EXTERNO, ESTATUS PLATAFORMA y las 5 columnas HD del final)
+       AMARILLA = se llena al crear la fila (# TICKET, FECHA DEL TICKET, ASUNTO, LOTE,
+                 CORREO ASISTENTE VENTAS, TIPO DE PRODUCTO, DEPARTAMENTO)
+       sin línea = criterio del especialista (la herramienta nunca la toca)
+   - Fila 1: botón azul "⟳ Actualizar tickets" a la izquierda y el texto de la leyenda.
+   - CONFIG HD: "IMPORTAR TICKETS CREADOS DESDE" = 01/12/2026 (sin hora), más las filas
+     ÚLTIMA ACTUALIZACIÓN y ACTUALIZACIÓN AUTOMÁTICA.
+
+PASO 5 · Botón
+  Clic en el botón azul.
+  ✔ Esperado: abajo a la derecha "Consultando Help Desk…" y luego
+    "Nuevos: X · Actualizados: Y · Cambios de estatus: Z · N seg" (pocos segundos).
+  ✔ Fila 1 (columna C): "Últ. actualización: 09/12/2026 hh:mm ✔".
+  ✖ Si sale "No se pudo actualizar": captura del mensaje.
+
+PASO 6 · Revisar datos (compara 3 a 5 tickets contra Help Desk)
+  [ ] ESTATUS PLATAFORMA y RESUELTO iguales al estatus de Help Desk.
+  [ ] ASIGNACIÓN con el nombre corto del agente (de la lista desplegable).
+  [ ] Columnas de criterio (incidencia, comentario, TI, penalización…) SIN cambios.
+  [ ] Tickets nuevos (creados desde 01/12/2026) al final, con fórmulas copiadas
+      (proyecto, clúster, etc.) sin #REF!.
+  [ ] AGENTES HD: los agentes con nota "NO está en la lista de ASIGNACIÓN" necesitan
+      que escribas su nombre corto igual que en la lista (o agregarlo a la lista).
+  [ ] BITÁCORA HD: última fila "Manual", conteos y "OK". Si dice "NO se escribieron por
+      no estar en la lista desplegable", indica qué valores y tickets.
+
+PASO 7 · Segunda corrida (rapidez)
+  Clic otra vez en el botón.
+  ✔ Esperado: más rápido, "Nuevos: 0" y pocos o 0 actualizados (solo escribe lo que cambió).
+
+====================================================================
+B) POSTVENTA · "Copia de Seguimiento Tramites Casas-PV"
+====================================================================
+PASO 1 · Verificar versión: Apps Script → HelpDesk_API y Postventa dicen "versión 2".
+PASO 2 · Recargar (F5) → menú "🎫 Help Desk".
+PASO 3 · Administrador → 2. Probar conexión → "Conexión correcta ✔".
+PASO 4 · Administrador → 3. Preparar hojas y botón.
+  ✔ Esperado:
+   - CONFIG HD: fecha 01/11/2026 (ya no 31/10/2026 23:00).
+   - Hoja TICKETS HD (pestaña verde) con 25 encabezados y botón azul a la derecha.
+   - En Seguimiento, al final: "# TICKET HD" (línea AMARILLA), "ESTATUS TICKET HD" y
+     "ÚLT. RESPUESTA HD" (línea VERDE), y botón azul a la derecha de los encabezados.
+PASO 5 · Clic en el botón azul.
+  ✔ Esperado: "Nuevos: X…" y TICKETS HD con los tickets de Postventa creados desde 01/11/2026,
+    con titular, desarrollo, condominio, lote, producto, tipo de trámite, agente y estatus.
+PASO 6 · En Seguimiento escribe en "# TICKET HD" el número de 2 o 3 tickets reales y
+  vuelve a dar clic en el botón.
+  ✔ Esperado: se llenan ESTATUS TICKET HD y ÚLT. RESPUESTA HD; en TICKETS HD esos tickets
+    dicen "SÍ" en ¿EN SEGUIMIENTO?. Ninguna otra columna de Seguimiento cambia.
+PASO 7 · BITÁCORA HD: última fila "OK".
+
+====================================================================
+C) AUTOMÁTICO (solo cuando A y B estén bien)
+====================================================================
+  En cada copia: Administrador → 4. Activar actualización automática (cada minuto, lunes a viernes 8:00-19:00).
+  ✔ Esperado: CONFIG HD → ACTUALIZACIÓN AUTOMÁTICA = "ACTIVA (cada minuto, lunes a viernes 8:00-19:00)".
+  Espera 5-10 min sin tocar nada y revisa que ÚLTIMA ACTUALIZACIÓN cambie de hora.
+  (La bitácora solo anota corridas automáticas cuando hubo cambios o error.)

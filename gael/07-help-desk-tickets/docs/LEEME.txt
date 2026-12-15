@@ -1,0 +1,48 @@
+AUTOMATIZACIÓN HELP DESK → GOOGLE SHEETS
+Contraloría · Comisiones · Control Interno · Gael Núñez · diciembre 2026
+
+Conecta (solo lectura) Help Desk con las hojas de seguimiento de Contraloría,
+para que estatus, asignación y fechas de respuesta de los tickets se llenen solos.
+Nunca crea, edita, asigna ni cierra tickets en Help Desk.
+
+ORGANIZACIÓN DE LA CARPETA
+01 Solicitud de Ventas   → área Help Desk 195 · hoja "Copia de TICKETS 2026" (pestaña TICKETS)
+   Apps Script\HelpDesk_API.gs   (conexión, igual en las dos áreas)
+   Apps Script\Ventas.gs         (lógica de la hoja TICKETS)
+   Manual de usuario\            (manual para la coordinación y especialistas)
+   Evidencias\                   (capturas de pruebas, bitácora, antes/después)
+
+02 Postventa             → área Help Desk 190 (POSTVENTA) · hoja "Copia de TICKETS- POSTVENTA 2026" (pestaña TICKETS PV)
+   Apps Script\HelpDesk_API.gs   (conexión, igual en las dos áreas)
+   Apps Script\Postventa.gs      (llena solo las columnas A–I de TICKETS PV)
+   Manual de usuario\
+   Evidencias\
+   Respaldos\Archivo descartado - Seguimiento Tramites Casas-PV\  (trabajo sobre el archivo
+      equivocado del 08–09/12/2026: código, versiones y observaciones; ya no se usa)
+
+INSTALACIÓN (en cada hoja de Google)
+1. Extensiones → Apps Script.
+2. En Código.gs borrar todo, pegar HelpDesk_API.gs y renombrarlo "HelpDesk_API".
+3. + → Secuencia de comandos → "Ventas" o "Postventa" y pegar el archivo del área. Ctrl+S.
+4. Configuración del proyecto (engrane) → zona horaria (GMT-06:00) Ciudad de México.
+5. Recargar la hoja → menú "🎫 Help Desk".
+6. Administrador → 1. Guardar token → 2. Probar conexión → 3. Preparar hojas.
+7. "🔄 Actualizar tickets ahora". Cada corrida queda en la hoja BITÁCORA HD.
+
+VERSIÓN ACTUAL: 2 (09/12/2026) – botón, lectura rápida, automático cada minuto,
+respeta listas desplegables. El código se sube directo a los proyectos de Apps Script con clasp:
+  Ventas    ID 1ec8cLs3Zo6nrzcKQOPepYx4V96f5LjsmVzwX1-sr_RJ_gHwROaPn291Q
+  Postventa ID 1CGJ4wOH2EetKQ6a9d-qod2qMJtfWHlsUdBpCsUkNbhrJsDE5dyrclVAV  (versión 3, 09/12/2026, archivo correcto)
+  (El proyecto anterior 1_nvmesaA9tZAr0JjJVciWA7gRur8mm6a7P7mZM7JksZbKgBVQ9EETXRi era del archivo descartado.)
+Las versiones anteriores quedaron en la carpeta "Respaldos" de cada área.
+
+POSTVENTA – QUÉ LLENA HELP DESK EN "TICKETS PV" (lo demás lo llenan los especialistas)
+  Línea VERDE (se actualiza siempre mientras el ticket no esté CERRADO):
+    ESTATUS DE TICKET · PRIORIDAD · AGENTE · FECHA DE SEGUIMIENTO · FECHA ULTIMA RESPUESTA PV
+  Línea AMARILLA (solo al agregar el ticket; después se puede corregir):
+    FECHA · FOLIO (= # de ticket) · TIPO DE SOLICITUD · ASUNTO
+  FECHA DE SEGUIMIENTO = primera respuesta de un agente en Help Desk.
+  FECHA ULTIMA RESPUESTA PV = última respuesta en la conversación (de quien sea).
+  AGENTE: nombre corto según la hoja AGENTES HD. Si el especialista lo cambia a mano, se respeta siempre.
+  Tickets viejos (folio <= "FOLIO BASE (TICKETS VIEJOS)" en CONFIG HD) nunca se modifican.
+  Se incluyen los tickets con agente "Trámites Postventa".

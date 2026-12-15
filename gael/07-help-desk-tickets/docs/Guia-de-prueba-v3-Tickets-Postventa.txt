@@ -1,0 +1,58 @@
+GUÍA DE PRUEBA v3 – HELP DESK → "Copia de TICKETS- POSTVENTA 2026" (pestaña TICKETS PV)
+Fecha: 09/12/2026 · El código ya está subido al Apps Script de la hoja (no hay que copiar nada).
+
+PASO 0. Recargar la hoja (F5)
+  Resultado esperado: aparece el menú "🎫 Help Desk" arriba, junto a "Ayuda".
+
+PASO 1. 🎫 Help Desk → ⚙️ Administrador → 3. Preparar hoja y botón
+  - La primera vez Google pide permisos: Revisar permisos → tu cuenta → Configuración avanzada →
+    Ir a (proyecto) → Permitir.
+  Resultado esperado:
+  - Se agrega UNA fila arriba de los encabezados con el botón azul "Actualizar tickets" en A1.
+    Los encabezados quedan en la fila 2 (nada se borra ni se mueve de columna).
+  - Debajo de ESTATUS DE TICKET, PRIORIDAD, AGENTE, FECHA DE SEGUIMIENTO y FECHA ULTIMA RESPUESTA PV
+    aparece una línea VERDE (las actualiza Help Desk).
+  - Debajo de FECHA, FOLIO, TIPO DE SOLICITUD y ASUNTO una línea AMARILLA (solo al crear la fila).
+  - De DÍAS en adelante no cambia nada.
+  - Hojas nuevas: CONFIG HD (fecha "importar desde" 01/12/2026) y AGENTES HD (LADY, MARGARITA,
+    MARCO ANTONIO, ANGELES, TRÁMITES POSTVENTA precargados).
+
+PASO 2. Administrador → 1. Guardar token
+  - En Help Desk (sesión iniciada) dar clic en el marcador "Token HD" (ver MARCADOR - Token Help Desk.txt).
+  - Pegarlo con Ctrl+V en la ventana. (El token es personal: no compartirlo.)
+  Resultado esperado: "Token guardado".
+
+PASO 3. Administrador → 2. Probar conexión
+  Resultado esperado: "Conexión correcta ✔" y el último ticket del área POSTVENTA.
+
+PASO 4. Clic en el botón azul (o menú → 🔄 Actualizar tickets ahora)
+  Resultado esperado (1 a 2 minutos la primera vez):
+  - Mensaje abajo a la derecha: "Nuevos: N · Actualizados: N · Cambios de estatus: N · X seg".
+  - Al final de la tabla, filas nuevas con los tickets de POSTVENTA posteriores al último FOLIO
+    (por ejemplo 112635, 112645, 112673, 112679 del 8/12), llenas solo de la A a la I, con DÍAS y
+    ESTATUS PLATAFORMA con su fórmula.
+  - Los tickets que YA estaban capturados (folio menor o igual al más alto de hoy) NO se tocan:
+    CONFIG HD guarda ese número en "FOLIO BASE (TICKETS VIEJOS)".
+  - Los tickets que agrega la herramienta se siguen actualizando (estatus, prioridad, agente y fechas)
+    hasta que estén CERRADOS.
+  - AGENTE: si el especialista cambia el nombre a mano, se queda el suyo aunque se actualice el ticket.
+  - Se incluyen también los tickets con agente "Trámites Postventa".
+  - Hoja BITÁCORA HD con el renglón de la corrida.
+  Si dice "Faltan N por detallar", dar clic otra vez hasta que ya no salga.
+
+PASO 5. Validar 3 tickets contra Help Desk (filtro Multiárea: CONTRALORÍA → POSTVENTA)
+  Para cada uno comparar: estatus, prioridad, agente, asunto, fecha de primera respuesta del agente
+  (= FECHA DE SEGUIMIENTO) y fecha de la última respuesta (= FECHA ULTIMA RESPUESTA PV).
+
+PASO 6. Revisar la BITÁCORA HD
+  - "NO se escribieron por no estar en la lista desplegable": valores de Help Desk que no existen en la
+    lista de ESTATUS (p. ej. IMPROCEDENTE) o de PRIORIDAD (p. ej. ALTA). Agregarlos a la lista o avisar.
+  - En AGENTES HD revisar los agentes "Agregado automáticamente" y corregir su nombre corto.
+
+PASO 7. Cuando todo cuadre: Administrador → 4. Activar actualización automática (cada minuto, lunes a viernes 8:00-19:00).
+  Resultado esperado: CONFIG HD → ACTUALIZACIÓN AUTOMÁTICA = ACTIVA (cada minuto, lunes a viernes 8:00-19:00).
+
+NOTAS
+  - La herramienta solo LEE Help Desk: no crea, contesta, asigna ni cierra tickets.
+  - Si aparece "token vencido": repetir el PASO 2.
+  - Tickets CERRADOS ya no se consultan (más rápido). "Revisión completa" revisa todo si algo no cuadra.
