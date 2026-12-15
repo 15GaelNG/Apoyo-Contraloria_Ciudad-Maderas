@@ -1,0 +1,2 @@
+Masters generados con otra herramienta o en otro equipo (por ejemplo CDMAGS, el piloto de Aguascalientes).
+El master general los incluye junto con los que genera esta herramienta.

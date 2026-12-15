@@ -1,0 +1,1 @@
+﻿Memoria de lecturas para que la segunda vez sea rapida. Se puede vaciar; se vuelve a generar.

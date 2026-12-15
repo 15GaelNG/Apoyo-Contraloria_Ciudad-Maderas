@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html>
+<head>
+<base target="_top">
+<style>
+  body { font-family: Arial, sans-serif; font-size: 13px; color: #222; margin: 0; padding: 14px 18px; }
+  h3 { color: #1F3864; margin: 0 0 6px; font-size: 15px; }
+  .paso { background: #F3F6FB; border-left: 4px solid #1F3864; padding: 8px 10px; margin: 8px 0; }
+  .paso b { color: #1F3864; }
+  input[type=file] { margin: 6px 0; }
+  button { background: #1F3864; color: #fff; border: 0; border-radius: 4px; padding: 8px 16px; font-size: 13px; cursor: pointer; }
+  button.sec { background: #fff; color: #1F3864; border: 1px solid #1F3864; }
+  button:disabled { background: #9AA7BD; cursor: default; }
+  table { border-collapse: collapse; width: 100%; margin-top: 6px; font-size: 12px; }
+  th { background: #1F3864; color: #fff; text-align: left; padding: 4px 6px; }
+  td { border-bottom: 1px solid #E3E7EE; padding: 4px 6px; }
+  .num { text-align: right; }
+  .ok { color: #38761D; } .err { color: #B00020; } .aviso { color: #7F6000; }
+  .tarjetas { display: flex; gap: 8px; margin: 8px 0; }
+  .tarjeta { flex: 1; background: #F3F6FB; border-radius: 6px; padding: 8px; text-align: center; }
+  .tarjeta .n { font-size: 20px; font-weight: bold; color: #1F3864; }
+  #detalle { max-height: 190px; overflow: auto; }
+</style>
+</head>
+<body>
+  <h3>Importar la exportación de Cuentas por pagar</h3>
+  <div class="paso"><b>Paso 1.</b> En CxP: Historial → Solicitudes → <i>Proveedor</i> → Tipo de fecha <i>Fecha factura</i> → fechas del mes → <b>Buscar</b> → <b>Exportar Excel</b>.</div>
+  <div class="paso"><b>Paso 2.</b> Selecciona aquí el archivo descargado (REPORTE_SOLICITUDES_ACTIVAS_PAGO_PROVEEDOR_….xlsx; también sirve el .csv del sistema anterior):<br>
+    <input type="file" id="archivo" accept=".xlsx,.xls,.csv">
+  </div>
+  <div id="estado"></div>
+  <div id="resumen"></div>
+  <div style="margin-top:10px; display:flex; gap:8px;">
+    <button id="btnAplicar" disabled onclick="aplicar()">Aplicar al Drive</button>
+    <button class="sec" onclick="google.script.host.close()">Cerrar</button>
+  </div>
+
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<script>
+<?!= codigoCliente ?>
+
+/** Lee la primera hoja de un Excel como arreglo de filas (las fechas quedan como aaaa-mm-dd hh:mm:ss). */
+function filasDeExcel(buffer) {
+  if (typeof XLSX === 'undefined') throw new Error('No se pudo cargar el lector de Excel. Revisa tu conexión a internet y vuelve a abrir esta ventana.');
+  function p(n) { return (n < 10 ? '0' : '') + n; }
+  var wb = XLSX.read(buffer, { type: 'array', cellNF: true }), ws = wb.Sheets[wb.SheetNames[0]];
+  if (!ws || !ws['!ref']) return [];
+  var R = XLSX.utils.decode_range(ws['!ref']), out = [];
+  for (var r = R.s.r; r <= R.e.r; r++) {
+    var fila = [];
+    for (var c = R.s.c; c <= R.e.c; c++) {
+      var cel = ws[XLSX.utils.encode_cell({ r: r, c: c })], v = '';
+      if (cel && cel.v !== undefined && cel.v !== null) {
+        if (cel.t === 'n' && cel.z && XLSX.SSF.is_date(cel.z)) {
+          var d = XLSX.SSF.parse_date_code(cel.v);
+          v = d.y + '-' + p(d.m) + '-' + p(d.d) + ' ' + p(d.H) + ':' + p(d.M) + ':' + p(Math.round(d.S));
+        } else v = String(cel.v);
+      }
+      fila.push(v);
+    }
+    out.push(fila);
+  }
+  return out;
+}
+
+var filas = [];
+function fmt(n) { return Number(n).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+function estado(html, clase) { document.getElementById('estado').innerHTML = '<p class="' + (clase || '') + '">' + html + '</p>'; }
+
+document.getElementById('archivo').addEventListener('change', function (e) {
+  var f = e.target.files[0]; if (!f) return;
+  document.getElementById('resumen').innerHTML = '';
+  document.getElementById('btnAplicar').disabled = true;
+  estado('Leyendo el archivo…');
+  var esExcel = /\.xlsx?$/i.test(f.name);
+  var lector = new FileReader();
+  lector.onload = function () {
+    try {
+      var crudas = esExcel ? filasDeExcel(new Uint8Array(lector.result)) : cxpLeerCsv(lector.result);
+      filas = cxpFilasExportacion(crudas, CXP.DEPARTAMENTO);
+      if (!filas.length) { estado('El archivo no tiene solicitudes del departamento ' + CXP.DEPARTAMENTO + '.', 'err'); return; }
+      estado('Se encontraron <b>' + filas.length + '</b> solicitudes de ' + CXP.DEPARTAMENTO + '. Revisando contra el Drive…');
+      google.script.run.withSuccessHandler(mostrarVistaPrevia).withFailureHandler(function (er) { estado(er.message, 'err'); })
+        .previsualizarImportacion(filas);
+    } catch (er) { estado(er.message, 'err'); }
+  };
+  if (esExcel) lector.readAsArrayBuffer(f); else lector.readAsText(f, 'UTF-8');
+});
+
+function mostrarVistaPrevia(res) {
+  var html = '', hayCambios = false;
+  res.forEach(function (r) {
+    if (r.error) { html += '<p class="err">Hoja ' + r.anio + ': ' + r.error + ' (' + r.leidas + ' solicitudes).</p>'; return; }
+    if (r.nuevas || r.actualizadas) hayCambios = true;
+    html += '<p><b>Hoja ' + r.anio + '</b></p><div class="tarjetas">' +
+      '<div class="tarjeta"><div class="n">' + r.nuevas + '</div>nuevas</div>' +
+      '<div class="tarjeta"><div class="n">' + r.actualizadas + '</div>a completar<br>(estatus / factura)</div>' +
+      '<div class="tarjeta"><div class="n">' + r.conRevision + '</div>para revisar<br>(amarillo)</div>' +
+      '<div class="tarjeta"><div class="n">' + r.sinCambios + '</div>sin cambios</div></div>';
+    if (r.detalleNuevas.length) {
+      html += '<div id="detalle"><table><tr><th>Solicitud</th><th>Proveedor</th><th class="num">Cantidad</th><th>Moneda</th><th>Revisar</th></tr>';
+      r.detalleNuevas.forEach(function (n) {
+        html += '<tr><td>' + n.solicitud + '</td><td>' + n.proveedor + '</td><td class="num">' + fmt(n.cantidad) + '</td><td>' + n.moneda +
+                '</td><td class="aviso">' + (n.revisar || '') + '</td></tr>';
+      });
+      html += '</table></div>';
+    }
+  });
+  document.getElementById('resumen').innerHTML = html;
+  if (hayCambios) { estado('Revisa el resumen y da clic en <b>Aplicar al Drive</b>. No se borra ni se cambia nada que ya esté escrito.', 'ok'); document.getElementById('btnAplicar').disabled = false; }
+  else estado('El Drive ya está al día con este archivo. No hay nada que aplicar.', 'ok');
+}
+
+function aplicar() {
+  var b = document.getElementById('btnAplicar'); b.disabled = true; b.textContent = 'Aplicando…';
+  google.script.run.withSuccessHandler(function (res) {
+    var t = res.map(function (r) { return r.error ? ('Hoja ' + r.anio + ': ' + r.error) : ('Hoja ' + r.anio + ': ' + r.nuevas + ' nuevas, ' + r.actualizadas + ' completadas, ' + r.conRevision + ' para revisar'); }).join('<br>');
+    estado('Listo.<br>' + t + '<br>Quedó registrado en la hoja _BITACORA_IMPORTACION.', 'ok');
+    b.textContent = 'Aplicado';
+  }).withFailureHandler(function (er) { estado(er.message, 'err'); b.disabled = false; b.textContent = 'Aplicar al Drive'; })
+    .aplicarImportacion(filas);
+}
+</script>
+</body>
+</html>

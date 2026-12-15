@@ -1,0 +1,333 @@
+GUÍA PARA VÍCTOR
+Herramienta "Cuentas por pagar" del Drive SEGUIMIENTO DE FACTURAS TERRENOS y Excel del reporte mensual
+Elaboró: Jesús Gael Núñez Gutiérrez (Control Interno) - diciembre 2026
+
+
+Hola Víctor. Esta guía es para que practiques con la herramienta mientras hacemos la entrega oficial. Está escrita a partir de lo que tú nos explicaste en la llamada y en tus respuestas: cómo llenas el Drive, cómo compruebas las facturas, cómo trabajas Wood City y cómo armas el reporte.
+
+Antes de empezar, tres cosas importantes:
+
+1. Nada de esto te obliga a cambiar tu forma de trabajar de un día para otro. Puedes seguir haciendo todo como hasta ahora. La herramienta trabaja junto con lo que tú capturas: nunca borra ni cambia lo que tú escribiste. Si una solicitud ya la capturaste a mano, la herramienta la reconoce por su número y no la duplica.
+
+2. Todo se hace en tu mismo Drive, el de siempre. Solo verás arriba un menú nuevo que se llama "Cuentas por pagar", junto a "Ayuda". Si no lo ves, espera unos segundos o presiona la tecla F5 para recargar la página.
+
+3. La primera vez que des clic en cualquier opción del menú, Google te va a pedir permiso. Es normal y solo pasa una vez:
+   - Da clic en "Continuar".
+   - Elige tu correo de trabajo.
+   - Si sale "Google no verificó esta app", da clic en "Configuración avanzada" y después en "Ir a ... (no seguro)". Sale porque la herramienta es interna de la empresa, no porque sea peligrosa.
+   - Da clic en "Permitir".
+   - Vuelve a dar clic en la opción que querías.
+   La opción 4 (facturas) pide un permiso más, para poder consultar al SAT. Se autoriza igual.
+
+
+======================================================================
+RESUMEN: QUÉ HACE CADA OPCIÓN DEL MENÚ
+======================================================================
+
+1. Importar exportación de CxP: llena el Drive con lo que ya está en Cuentas por pagar. Sustituye la captura a mano.
+2. Cuadre del mes: compara tu Drive contra CxP, solicitud por solicitud. Sustituye el cuadre del total y la búsqueda de diferencias.
+3. Pendientes de comprobación: te da la lista de lo que falta comprobar, con los días que llevan. Sustituye filtrar a mano.
+4. Validar facturas (XML): revisa en el SAT las facturas que te llegan y las registra en el Drive. Sustituye leer el código QR una por una.
+5. Datos para el reporte mensual: baja los datos del mes para el Excel del reporte. Sustituye copiar al CONCENTRADO y ajustar las tablas dinámicas.
+Catálogo de equivalencias: una tabla para "traducir" textos de CxP al Drive.
+Ayuda: explicación corta dentro del Drive.
+
+Abajo te explico cada una con detalle: cómo lo haces hoy, por qué se hace, cómo se hace con la herramienta y qué gana uno.
+
+
+======================================================================
+PASO 1. REGISTRAR LAS SOLICITUDES EN EL DRIVE
+Opción del menú: 1. Importar exportación de CxP
+======================================================================
+
+CÓMO LO HACES HOY
+1. Subes la solicitud en Cuentas por pagar.
+2. Descargas el Excel de esa solicitud.
+3. En el Drive filtras por un concepto parecido (por ejemplo PENSION) para copiar una fila como ejemplo.
+4. Escribes a mano: mes, número de solicitud, proyecto, tipo de validación, servicio, proveedor, empresa, concepto, fecha de solicitud, capturista, cantidad, moneda, forma de pago y fecha de pago.
+5. Después, cuando hay factura, regresas a llenar ESTATUS, NO. FACTURA y FECHA DE CARGA.
+
+POR QUÉ SE HACE
+El Drive es el registro de todo lo que Comisiones solicita a Cuentas por pagar, y de ahí sale el reporte mensual. Si falta una solicitud en el Drive, el reporte sale incompleto. Ya nos pasó: la solicitud 851858 (5,000.00 en efectivo, de noviembre) estaba en CxP pero no en el Drive, y tú confirmaste que sí debía estar.
+
+CÓMO SE HACE CON LA HERRAMIENTA
+Primero descargas la "base" de Cuentas por pagar:
+1. Entra a Cuentas por pagar (el sistema nuevo).
+2. En el menú de la izquierda da clic en "Historial" y luego en "Solicitudes".
+3. Arriba elige la pestaña "Proveedor".
+4. En "Tipo fecha" elige "Fecha factura". Es la misma fecha que tú usas como FECHA DE SOLICITUD en el Drive.
+5. En "Fecha inicial" pon el día 1 del mes y en "Fecha final" el último día (o el día de hoy si vas a medio mes).
+6. Da clic en "Buscar" y espera a que cargue.
+7. Da clic en "Exportar Excel". Se baja a tu carpeta de Descargas un archivo que empieza con REPORTE_SOLICITUDES_ACTIVAS_PAGO_PROVEEDOR.
+   No necesitas filtrar por departamento: la herramienta toma solo las solicitudes de CONTRALORIA.
+
+Después lo pasas al Drive:
+1. En el Drive da clic en "Cuentas por pagar" y luego en "1. Importar exportación de CxP...".
+2. Da clic en "Seleccionar archivo", entra a Descargas y elige el archivo que acabas de bajar.
+3. Espera unos segundos. La ventana te muestra un resumen, SIN cambiar nada todavía:
+   - Nuevas: solicitudes que están en CxP y no en el Drive.
+   - A completar: solicitudes que ya tienen factura o estatus en CxP y en el Drive están vacías.
+   - Para revisar (amarillo): datos que conviene que tú veas.
+   - Sin cambios: ya estaban bien.
+4. Si estás de acuerdo, da clic en "Aplicar al Drive". Si no, da clic en "Cerrar" y no pasa nada.
+
+QUÉ HACE LA HERRAMIENTA AL APLICAR
+- Agrega al final de la hoja del año (por ejemplo 2026) las solicitudes que faltaban, con todas sus columnas llenas y con el mismo formato que las demás. Los datos salen de la justificación de CxP, que tú confirmaste que ya trae proyecto, fecha, tipo de validación, servicio, concepto y fecha de pago.
+- En las solicitudes que ya existen, llena SOLO las celdas vacías de ESTATUS, NO. FACTURA y FECHA DE CARGA, y les deja una nota que dice "Completado desde CxP el ...". Si tú ya habías escrito algo, lo respeta.
+- Aplica tus mismas reglas:
+  efectivo, pensiones, IAS y Rosutel = N/A y NO TENDRA FACTURA;
+  dólares de Wood City = CARGADA e INVOICE;
+  facturas de Internomex = "IC - número de folio".
+- Pinta de amarillo lo que no pudo decidir solo (por ejemplo, un concepto escrito distinto). Revísalo y corrígelo a mano si hace falta.
+- Anota en la hoja _BITACORA_IMPORTACION quién importó, cuándo y qué cambió.
+
+CADA CUÁNTO
+Cuando quieras: diario, cada que subas solicitudes, o una vez por semana. Puedes importar el mismo archivo varias veces; si ya no hay nada nuevo, te dice "El Drive ya está al día".
+
+QUÉ GANAS
+Ya no escribes a mano los 14 datos de cada solicitud (en septiembre fueron 226). Menos errores de dedo y no se te escapa ninguna solicitud.
+
+¿PUEDO SEGUIR CAPTURANDO A MANO?
+Sí. Si capturas una solicitud a mano, la herramienta la reconoce por el número de solicitud y no la vuelve a agregar. Solo llena lo que esté vacío.
+
+
+======================================================================
+PASO 2. CUADRAR EL MES CONTRA CUENTAS POR PAGAR
+Opción del menú: 2. Cuadre del mes
+======================================================================
+
+CÓMO LO HACES HOY
+Al cierre, en Cuentas por pagar filtras del día 1 al último del mes y comparas el TOTAL contra el subtotal de tu Drive. Si no cuadra, buscas la diferencia solicitud por solicitud. Casi siempre es una solicitud que se subió a CxP y no se capturó en el Drive.
+
+POR QUÉ SE HACE
+Antes de entregar el reporte a la Subdirección de Contraloría, el total tiene que cuadrar contra Cuentas por pagar.
+
+CÓMO SE HACE CON LA HERRAMIENTA
+1. Primero importa la base del mes completo (Paso 1). El cuadre usa la última base que importaste.
+2. En el Drive da clic en "Cuentas por pagar" y luego en "2. Cuadre del mes...".
+3. Elige el mes y el año y da clic en "Generar cuadre".
+4. Se abre la hoja CUADRE con:
+   - Los totales de CxP y del Drive, separados en pesos (MXN) y dólares (USD).
+   - Lista 1: solicitudes que están en CxP y faltan en el Drive. Se arreglan solas importando otra vez (Paso 1).
+   - Lista 2: solicitudes que están en el Drive y no en CxP. Puede ser una cancelada, una sin autorizar o una que en CxP tiene otra fecha. Búscala en CxP.
+   - Lista 3: solicitudes cuyo monto no coincide. Revisa cuál está bien.
+   Si las tres listas dicen "Sin diferencias", tu mes cuadra.
+
+QUÉ GANAS
+Ya no buscas diferencias a mano: te dice exactamente qué solicitud es. Además separa pesos y dólares, como tú nos dijiste que se manejan.
+
+
+======================================================================
+PASO 3. SEGUIMIENTO DE LO QUE FALTA COMPROBAR
+Opción del menú: 3. Pendientes de comprobación
+======================================================================
+
+CÓMO LO HACES HOY
+Filtras el Drive para ver qué solicitudes no tienen ESTATUS y así saber qué facturas le faltan a Internomex.
+
+POR QUÉ SE HACE
+Cada solicitud tiene que quedar comprobada (con factura, invoice o "no tendrá factura"). Internomex suele mandar las facturas como una semana después, pero algunas tardan mucho más. Al 30 de noviembre había 83 solicitudes de noviembre sin comprobar.
+
+CÓMO SE HACE CON LA HERRAMIENTA
+1. En el Drive da clic en "Cuentas por pagar" y luego en "3. Pendientes de comprobación".
+2. Se abre la hoja PENDIENTES con las solicitudes que faltan, de la más vieja a la más nueva.
+3. Fíjate en la columna de días desde la dispersión:
+   - Rojo: más de 20 días. Son las más urgentes.
+   - Amarillo: de 11 a 20 días.
+4. Usa esa lista para pedirle a Internomex lo que falta.
+No aparecen las que no llevan factura (efectivo, pensiones, IAS, Rosutel) ni las de Wood City.
+
+CADA CUÁNTO
+Una vez por semana, o cuando necesites saber qué falta.
+
+QUÉ GANAS
+Una lista lista para trabajar, sin filtrar, y sabes qué urge primero.
+
+
+======================================================================
+PASO 4. VALIDAR LAS FACTURAS EN EL SAT Y REGISTRARLAS
+Opción del menú: 4. Validar facturas (XML)
+======================================================================
+
+CÓMO LO HACES HOY
+Te llegan por correo las facturas de Internomex (PDF y XML). Lees el código QR de cada una para revisar en el SAT que estén vigentes y que el número de factura y el monto estén bien. Buscas en el Drive a qué solicitud corresponde (por monto y empresa), la cargas en Cuentas por pagar y regresas al Drive a escribir CARGADA, el número de factura y la fecha.
+
+POR QUÉ SE HACE
+Para no cargar en CxP una factura cancelada o con datos equivocados, y para que el Drive refleje que la solicitud ya quedó comprobada. Tú nos pediste esta parte.
+
+CÓMO SE HACE CON LA HERRAMIENTA
+Primero bajas los XML (la herramienta NO entra a tu correo):
+1. Abre el correo con las facturas.
+2. En los archivos adjuntos busca los que terminan en .xml (no el PDF; los datos oficiales vienen en el XML).
+3. Pasa el mouse encima de cada uno y da clic en la flecha de descargar. Se guardan en Descargas.
+4. Si vienen en un archivo .zip, descárgalo, dale clic derecho y elige "Extraer todo".
+
+Después los validas:
+1. En el Drive da clic en "Cuentas por pagar" y luego en "4. Validar facturas (XML)...".
+2. Da clic en "Elegir archivos", entra a Descargas y selecciona los XML. Para elegir varios a la vez, mantén presionada la tecla Ctrl mientras das clic en cada uno.
+3. Espera unos segundos por cada factura. La herramienta consulta el SAT (es la misma consulta que abre el código QR) y busca la solicitud en el Drive.
+4. Revisa la tabla:
+   - Verde: vigente en el SAT y con su solicitud encontrada.
+   - Amarillo: hay algo que revisar. Por ejemplo, dos solicitudes con el mismo monto, o una factura del Sindicato que cubre varias solicitudes. Esas regístralas a mano.
+   - Rojo: cancelada en el SAT o el archivo no es una factura. NO la cargues en CxP.
+5. Carga en Cuentas por pagar las facturas correctas, como siempre. Esa parte sigue siendo manual.
+6. Regresa a la ventana, deja palomeadas las facturas que ya cargaste y da clic en "Registrar en el Drive las marcadas". La herramienta llena CARGADA, el número de factura (por ejemplo "IC - 2966") y la fecha, solo en celdas vacías.
+Si una solicitud del Sindicato quedó con el UUID en lugar del folio, al validar su XML la herramienta te ofrece cambiarlo por el folio en todas las solicitudes de esa factura.
+
+DÓNDE QUEDA LA EVIDENCIA
+En la hoja VALIDACION_FACTURAS: fecha, quién validó, archivo, número de factura, UUID, emisor, receptor, total, respuesta del SAT y resultado. Sirve si alguien pregunta después.
+
+QUÉ GANAS
+Revisas varias facturas de un jalón en lugar de una por una, y no tienes que buscar a mano a qué solicitud pertenece cada una.
+
+¿PUEDO SEGUIR REVISANDO CON EL QR?
+Sí. Si prefieres, sigue con el QR y registra a mano. La herramienta es una ayuda, no una obligación.
+
+
+======================================================================
+PASO 5. WOOD CITY (PAGOS EN DÓLARES)
+Esto sigue siendo manual por ahora
+======================================================================
+
+CÓMO LO HACES HOY Y CÓMO SE SIGUE HACIENDO
+1. Cuando llega el correo con los comprobantes bancarios del corte (en el mismo hilo donde se solicitaron los pagos), lo revisas.
+2. En Cuentas por pagar revisas qué solicitudes de W CITY ya tienen fecha de dispersión.
+3. En el CRM Terrenos entras a Pagos, luego Pagos Extranjero y luego INVOICE, buscas a cada beneficiario y lo marcas como pagado.
+4. Terminas antes del siguiente corte para no mezclar pagos.
+
+QUÉ CAMBIA
+Solo una cosa: al importar la base (Paso 1), el Drive ya marca solas las solicitudes en dólares como CARGADA e INVOICE. Ya no tienes que escribirlo en el Drive.
+
+LO QUE VIENE
+Queremos hacerte un "conciliador" que cruce CxP, los comprobantes y el panel del CRM y te dé la lista de a quién marcar. Lo armamos contigo en el siguiente corte de Wood City.
+
+
+======================================================================
+PASO 6. EL REPORTE MENSUAL
+Opción del menú: 5. Datos para el reporte mensual + el Excel nuevo
+======================================================================
+
+CÓMO LO HACES HOY
+Filtras el Drive por el mes, copias las filas a la hoja CONCENTRADO del archivo REPORTE TOTAL DE PAGOS CPP, ajustas a mano el rango de las tablas dinámicas, actualizas y revisas el tablero. Sale el aviso de la macro (que tú nos dijiste que no era de este reporte). El "Total solicitado" suma pesos y dólares juntos.
+
+POR QUÉ SE HACE
+Es el reporte que se entrega a la Subdirección de Contraloría alrededor del día 20 de cada mes: cuánto se solicitó a Cuentas por pagar, cuántos pagos fueron y por qué concepto.
+
+CÓMO SE HACE CON LA HERRAMIENTA
+Primero bajas los datos del Drive:
+1. Antes, importa la base del mes completo (Paso 1) y revisa el cuadre (Paso 2).
+2. En el Drive da clic en "Cuentas por pagar" y luego en "5. Datos para el reporte mensual...".
+3. Elige el mes y el AÑO (revisa bien el año) y da clic en "Descargar datos".
+4. Se guarda en Descargas un archivo como DATOS_REPORTE_CPP_2026-11.csv. No tienes que abrirlo.
+5. Anota los totales que te muestra la ventana (solicitudes, pesos y dólares). Deben salir iguales en el Excel.
+   Si el navegador no lo descarga solo, da clic en el enlace azul "Si no se descargó solo, da clic aquí".
+
+Después actualizas el Excel:
+1. Abre el archivo "REPORTE TOTAL DE PAGOS CPP - AUTOMATICO.xlsx" en Excel (el de tu computadora, no en el navegador).
+2. Si arriba sale una barra amarilla con "Habilitar edición" o "Habilitar contenido", da clic ahí.
+3. Ve a la pestaña "Datos" y da clic en "Actualizar todo". Espera unos segundos.
+4. El tablero se llena solo con el mes que bajaste: mismas tarjetas, colores e íconos de siempre. El título cambia solo al mes correcto.
+5. Ve a la hoja CONFIGURACION y revisa el "Control del reporte":
+   - Archivo de datos usado: debe ser el que acabas de bajar.
+   - Total MXN y Total USD: iguales a los de la ventana del Drive.
+   - Resultado: debe decir "Cuadra".
+6. Ve a "Archivo" y "Guardar como", y guárdalo con el nombre del mes en tu carpeta de reportes mensuales de siempre. Así la plantilla queda limpia para el siguiente mes.
+
+SI APARECE "OTROS / POR CLASIFICAR" EN ROJO
+Quiere decir que hay un concepto nuevo y el Excel no sabe en qué tarjeta ponerlo. En la hoja CONFIGURACION, en la tabla "Catálogo de rubros", escribe el concepto en una fila nueva al final, elige su tarjeta de la lista y vuelve a dar "Actualizar todo".
+
+SI EL EXCEL DICE QUE NO ENCUENTRA EL ARCHIVO O LA CARPETA
+En la hoja CONFIGURACION, celda C10, escribe una sola vez tu carpeta de Descargas (por ejemplo C:\Users\tu_usuario\Downloads) y vuelve a dar "Actualizar todo".
+
+QUÉ GANAS
+- Ya no copias filas ni ajustas rangos de tablas dinámicas.
+- Pesos y dólares por separado, como tú nos dijiste que se maneja.
+- Ya no sale el aviso de la macro.
+- Si aparece un concepto nuevo te avisa, en lugar de sumarlo en la tarjeta equivocada.
+Lo probamos con septiembre y las cifras salieron idénticas a tu reporte.
+
+¿PUEDO SEGUIR USANDO EL EXCEL ANTERIOR?
+Sí, pero el nuevo te ahorra los pasos manuales y separa las monedas.
+
+
+======================================================================
+LAS HOJAS NUEVAS QUE VAS A VER EN EL DRIVE
+¿Para qué son? ¿Las puedo borrar?
+======================================================================
+
+CUADRE
+Qué es: el resultado de la opción 2.
+¿Se puede borrar? Sí. Se vuelve a crear cada vez que generas el cuadre.
+
+PENDIENTES
+Qué es: el resultado de la opción 3.
+¿Se puede borrar? Sí. Se vuelve a crear cada vez que la usas.
+
+VALIDACION_FACTURAS
+Qué es: la evidencia de cada factura revisada en el SAT.
+¿Se puede borrar? Mejor no. Si la borras se vuelve a crear vacía, pero pierdes el historial de lo que validaste.
+
+_BITACORA_IMPORTACION
+Qué es: el registro de cada importación (quién, cuándo y qué cambió).
+¿Se puede borrar? No la borres. Es la memoria de lo que hizo la herramienta. Si se borra se vuelve a crear vacía.
+
+_CXP_ULTIMA (oculta)
+Qué es: copia de la última base de CxP que importaste. La usa el cuadre.
+¿Se puede borrar? No. Si se borra, el cuadre te pedirá que vuelvas a importar.
+
+CAT_EQUIVALENCIAS
+Qué es: tabla para traducir textos de CxP al Drive (por ejemplo "ARQ RIGEL" a "ARQ RIGEL SILVA").
+¿Se puede borrar? No, si le agregaste algo. Si se borra, se vuelve a crear solo con lo básico.
+
+Las hojas de siempre (2024, 2025, 2026, etc.) no cambian de lugar ni de columnas. Por favor no cambies los nombres de las hojas ni de las columnas, porque la herramienta los usa para encontrar la información.
+
+
+======================================================================
+CÓMO CONSULTAR LA INFORMACIÓN
+======================================================================
+
+- ¿Qué solicitudes agregó o completó la herramienta? En la hoja del año, las celdas que llenó tienen una nota: pasa el mouse sobre la esquinita de la celda y dice "Completado desde CxP el ...". También está en la hoja _BITACORA_IMPORTACION.
+- ¿Ya cuadró el mes? Hoja CUADRE (opción 2).
+- ¿Qué facturas faltan y cuáles urgen? Hoja PENDIENTES (opción 3).
+- ¿Qué facturas validé en el SAT y qué respondió? Hoja VALIDACION_FACTURAS.
+- ¿De qué archivo salió el reporte y si cuadra? En el Excel, hoja CONFIGURACION, "Control del reporte".
+- ¿Cómo funcionaba cada opción? En el Drive: "Cuentas por pagar" y luego "Ayuda".
+
+
+======================================================================
+RUTINA SUGERIDA
+======================================================================
+
+Diario, o cada que subas solicitudes:
+  Baja la base de CxP del mes y usa la opción 1.
+
+Cuando lleguen facturas por correo:
+  Baja los XML, usa la opción 4, carga en CxP y da "Registrar".
+
+Una vez por semana:
+  Opción 3 para ver pendientes y pedir a Internomex lo que falta.
+
+Después de cada corte de Wood City:
+  Lo de siempre en el CRM (manual).
+
+Cierre de mes (antes del día 20):
+  Opción 1 con el mes completo, opción 2 para cuadrar, opción 5 para bajar los datos y "Actualizar todo" en el Excel. Revisa que diga "Cuadra" y guarda con el nombre del mes.
+
+
+======================================================================
+SI ALGO NO SALE
+======================================================================
+
+- No veo el menú "Cuentas por pagar": espera unos segundos o presiona F5.
+- Me pide autorización otra vez: es normal la primera vez o cuando se agrega algo nuevo. Sigue los pasos del inicio.
+- El importador dice "El Drive ya está al día": todo lo de ese archivo ya estaba en el Drive. No hay nada que hacer.
+- Una celda quedó en amarillo: la herramienta no estuvo segura de ese dato. Revísalo y corrígelo a mano.
+- La factura no encontró su solicitud: puede ser del Sindicato (cubre varias) o el monto no coincide. Regístrala a mano como siempre.
+- El Excel dice "No cuadra": quita cualquier filtro de la segmentación de rubros y revisa si hay "Otros / por clasificar".
+- Sale un error que no entiendes: toma captura de pantalla y mándamela.
+
+Cualquier duda, con confianza me escribes:
+Jesús Gael Núñez Gutiérrez - Control Interno
+especialista2datos.ci@ciudadmaderas.com
+
+Y lo más importante: practica con calma. Si en algún momento prefieres hacerlo como antes, no pasa nada; la herramienta no borra lo tuyo. Lo que nos sirve mucho es que nos digas qué te ayudó, qué no y cuánto tiempo te ahorró.

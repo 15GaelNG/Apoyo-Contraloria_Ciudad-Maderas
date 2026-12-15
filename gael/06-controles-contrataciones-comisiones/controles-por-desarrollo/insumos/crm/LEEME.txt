@@ -1,0 +1,10 @@
+Descargas del CRM Terrenos (maderascrm.gphsis.com), tal como salen con el botón verde de Excel.
+El asistente (paso 3) las guarda aquí con nombre fijo; no hace falta copiarlas a mano.
+
+  LOTES_CONTRATADOS.xlsx      Reportes > Lotes contratados (fecha inicial: 6 meses antes del mes del reporte; final: hoy)
+  COMISIONES_ACTIVAS.xlsx     Comisiones > Activas (Sede: Toda la información)
+  COMISIONES_LIQUIDADAS.xlsx  Comisiones > Liquidadas (Sede: Toda la información)
+  COMISIONES_CANCELADAS.xlsx  Comisiones > Canceladas
+
+Traen todos los desarrollos; la herramienta toma solo el que se elige.
+Los archivos .pkl son una copia de lectura rápida y descargas_crm.json guarda la fecha de cada descarga.

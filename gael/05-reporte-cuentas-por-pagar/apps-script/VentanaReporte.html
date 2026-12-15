@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html>
+<head>
+<base target="_top">
+<style>
+  body { font-family: Arial, sans-serif; font-size: 13px; color: #222; margin: 0; padding: 14px 18px; }
+  h3 { color: #1F3864; margin: 0 0 6px; font-size: 15px; }
+  .paso { background: #F3F6FB; border-left: 4px solid #1F3864; padding: 8px 10px; margin: 8px 0; }
+  .paso b { color: #1F3864; }
+  select { font-size: 13px; padding: 4px; margin-right: 6px; }
+  button { background: #1F3864; color: #fff; border: 0; border-radius: 4px; padding: 8px 16px; font-size: 13px; cursor: pointer; }
+  button.sec { background: #fff; color: #1F3864; border: 1px solid #1F3864; }
+  button:disabled { background: #9AA7BD; cursor: default; }
+  .ok { color: #38761D; } .err { color: #B00020; } .aviso { color: #7F6000; }
+  .tarjetas { display: flex; gap: 8px; margin: 8px 0; }
+  .tarjeta { flex: 1; background: #F3F6FB; border-radius: 6px; padding: 8px; text-align: center; }
+  .tarjeta .n { font-size: 17px; font-weight: bold; color: #1F3864; }
+  a.descarga { display: inline-block; margin-top: 6px; }
+</style>
+</head>
+<body>
+  <h3>Datos para el reporte mensual</h3>
+  <div class="paso"><b>Paso 1.</b> Elige el mes del reporte y da clic en <b>Descargar datos</b>. Se guarda en tu carpeta de Descargas un archivo <i>DATOS_REPORTE_CPP_AAAA-MM.csv</i>.<br><br>
+    <select id="mes"></select><select id="anio"></select>
+    <button id="btn" onclick="descargar()">Descargar datos</button>
+  </div>
+  <div class="paso"><b>Paso 2.</b> Abre el Excel <b>REPORTE TOTAL DE PAGOS CPP</b> y da clic en <b>Datos → Actualizar todo</b>. El reporte toma solo el archivo más reciente de Descargas.</div>
+  <div id="estado"></div>
+  <div id="resumen"></div>
+  <div style="margin-top:10px;"><button class="sec" onclick="google.script.host.close()">Cerrar</button></div>
+
+<script>
+var MESES = ['ENERO','FEBRERO','MARZO','ABRIL','MAYO','JUNIO','JULIO','AGOSTO','SEPTIEMBRE','OCTUBRE','NOVIEMBRE','DICIEMBRE'];
+var mesSugerido = <?= mesSugerido ?>, anioSugerido = <?= anioSugerido ?>;
+var selMes = document.getElementById('mes'), selAnio = document.getElementById('anio');
+MESES.forEach(function (m, i) { var o = document.createElement('option'); o.value = i + 1; o.textContent = m; if (i + 1 === mesSugerido) o.selected = true; selMes.appendChild(o); });
+for (var a = anioSugerido - 1; a <= anioSugerido + 1; a++) { var o = document.createElement('option'); o.value = a; o.textContent = a; if (a === anioSugerido) o.selected = true; selAnio.appendChild(o); }
+
+function fmt(n) { return Number(n).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+function estado(html, clase) { document.getElementById('estado').innerHTML = '<p class="' + (clase || '') + '">' + html + '</p>'; }
+
+function descargar() {
+  var b = document.getElementById('btn'); b.disabled = true;
+  document.getElementById('resumen').innerHTML = '';
+  estado('Leyendo el Drive…');
+  google.script.run.withSuccessHandler(function (r) {
+    b.disabled = false;
+    var blob = new Blob(['﻿' + r.csv], { type: 'text/csv;charset=utf-8' });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a'); a.href = url; a.download = r.archivo; a.className = 'descarga';
+    a.textContent = 'Si no se descargó solo, da clic aquí: ' + r.archivo;
+    document.body.appendChild(a); a.click();
+    var s = r.resumen;
+    document.getElementById('resumen').innerHTML =
+      '<div class="tarjetas">' +
+      '<div class="tarjeta"><div class="n">' + s.solicitudes + '</div>solicitudes</div>' +
+      '<div class="tarjeta"><div class="n">' + fmt(s.MXN) + '</div>MXN (' + s.pagosMXN + ' pagos)</div>' +
+      '<div class="tarjeta"><div class="n">' + fmt(s.USD) + '</div>USD (' + s.pagosUSD + ' pagos)</div></div>';
+    document.getElementById('resumen').appendChild(a);
+    estado('Listo: ' + r.mes + ' ' + r.anio + '. Estos totales deben salir iguales en el Excel.' +
+           (s.sinConcepto ? '<br><span class="aviso">Ojo: ' + s.sinConcepto + ' solicitud(es) sin CONCEPTO / REGIMEN; en el reporte saldrán como "Por clasificar".</span>' : ''), 'ok');
+  }).withFailureHandler(function (er) { b.disabled = false; estado(er.message, 'err'); })
+    .datosReporte(selMes.value, selAnio.value);
+}
+</script>
+</body>
+</html>
