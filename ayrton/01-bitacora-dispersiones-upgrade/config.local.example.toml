@@ -1,0 +1,22 @@
+# Copia este archivo como config.local.toml y llénalo (el asistente de la app lo hace por ti).
+# config.local.toml NO se sube al repo: aquí van las rutas y credenciales de esta PC.
+
+[pc]
+persona = "BERE"
+estados_cuenta = "neodata"  # "gph" | "neodata"
+intervalo = 5               # segundos entre peticiones del Downloader (no bajarlo: el servidor es de todos)
+tope_peticiones = 3000      # una corrida nunca pide más que esto
+
+[personas]
+asignados = []              # vacío = se generan todos los lotes de la pestaña
+
+[rutas]
+downloader = "C:/Bitacora/Downloader"
+descargas = "C:/Bitacora/Downloader/descargas"
+cliente_oauth = "C:/Bitacora/credenciales/cliente_oauth.json"
+token_lectura = "C:/Bitacora/credenciales/token_lectura.json"
+token_escritura = "C:/Bitacora/credenciales/token_escritura.json"
+correo_lectura = ""
+
+[sheet]
+id = ""                     # "Bitácora propuesta": libro donde se publica la hoja del día

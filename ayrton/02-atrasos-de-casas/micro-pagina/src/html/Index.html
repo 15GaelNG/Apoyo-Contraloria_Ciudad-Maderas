@@ -1,0 +1,673 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <!-- Sin <base target="_top">: los enlaces #/… se quedan dentro del iframe de Apps Script (con _top abren la
+       página interna del iframe en toda la ventana y sale en blanco). Los enlaces a Drive van con target="_blank". -->
+  <meta charset="utf-8">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap">
+  <?!= include('html/estilos-base') ?>
+  <?!= include('html/estilos') ?>
+  <?!= include('html/iconos') ?>
+  <?!= include('html/app') ?>
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.1/dist/cdn.min.js"></script>
+</head>
+<body x-data="rep" :class="{'menu-open': menu, 'en-pruebas': ini.entorno==='PRUEBAS'}">
+
+<!-- ═══════════ Franja de Pruebas (solo en el proyecto de Pruebas) ═══════════ -->
+<div class="franja-pruebas" x-show="ini.entorno==='PRUEBAS'" x-cloak>
+  <span x-icon="'flask-conical'"></span>PRUEBAS · nada de aquí es real (no toca el CRM ni el DESCUENTOS CH real)
+</div>
+
+<!-- ═══════════ Cargando / sin acceso ═══════════ -->
+<div class="boot" x-show="cargando" x-cloak>
+  <div class="center"><div class="brand-mark lg pulse"><span x-icon="'file-spreadsheet'"></span></div><p>Cargando…</p></div>
+</div>
+<div class="overlay" x-show="!cargando && errorInicio" x-cloak>
+  <div class="overlay-card">
+    <div class="brand-mark lg"><span x-icon="'lock'"></span></div>
+    <h2>No pudimos abrir la página</h2>
+    <p x-text="errorInicio"></p>
+    <button class="btn" style="margin-top:14px" @click="reintentar()"><span x-icon="'refresh-cw'"></span>Reintentar</button>
+  </div>
+</div>
+
+<!-- ═══════════ Bienvenida al entrar (como el Inventario): ~1 s mientras llegan los datos ═══════════ -->
+<div id="entrada-screen" x-show="entrada" x-cloak :class="{ 'fade-out': entrada && entrada.saliendo }">
+  <div class="entrada-badge"><span x-icon="'file-spreadsheet'"></span></div>
+  <div class="entrada-title">REPORTES ESPECIALES</div>
+  <div class="entrada-sub">CONTRALORÍA · CIUDAD MADERAS</div>
+  <div class="entrada-icons">
+    <template x-for="(ic, i) in ['cloud', 'timer', 'list-checks', 'history']" :key="ic">
+      <div class="entrada-icon" :class="{ active: entrada && entrada.paso >= i }" :style="'animation-delay:' + (0.05 + i * 0.13) + 's'"><span x-icon="ic"></span></div>
+    </template>
+  </div>
+  <div class="entrada-bar"><div class="entrada-bar-fill" :style="entrada && entrada.barra ? 'width:100%' : 'width:0%'"></div></div>
+  <div class="entrada-msg" :class="{ fade: entrada && entrada.fade }" x-text="entrada ? entrada.mensaje : ''"></div>
+</div>
+
+<!-- ═══════════ Inicio de sesión (Sesion.gs) · mismo diseño que el Inventario de Control Interno, solo con Google ═══════════ -->
+<div id="login-screen" x-show="login" x-cloak>
+  <button class="login-tema" @click="cambiarTema()" :title="nombreTema()"><span x-icon="iconoTema()"></span></button>
+  <div class="login-grid">
+    <div class="login-hero">
+      <div class="login-hero-content">
+        <div class="login-brand">
+          <div class="login-brand-badge"><span x-icon="'file-spreadsheet'"></span></div>
+          <div class="login-brand-text"><b>REPORTES ESPECIALES</b><span>CONTRALORÍA · CIUDAD MADERAS</span></div>
+        </div>
+        <div class="login-hero-body">
+          <h1 class="login-hero-title">Los reportes de Contraloría, sin armarlos a mano.</h1>
+          <p class="login-hero-sub">Se descargan solos del CRM, se calculan con las reglas de siempre y el seguimiento
+            con las áreas queda en un solo lugar, con su rastro.</p>
+        </div>
+        <div class="login-features">
+          <div class="login-feature"><div class="icon"><span x-icon="'timer'"></span></div><div class="label">Atrasos de casas</div></div>
+          <div class="login-feature"><div class="icon"><span x-icon="'list-checks'"></span></div><div class="label">Seguimiento con las áreas</div></div>
+          <div class="login-feature"><div class="icon"><span x-icon="'mail'"></span></div><div class="label">Correo listo en Gmail</div></div>
+          <div class="login-feature"><div class="icon"><span x-icon="'history'"></span></div><div class="label">Historial de cada lote</div></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="login-panel">
+      <div class="login-card">
+        <div class="login-icon-badge"><span x-icon="'file-spreadsheet'"></span></div>
+        <h2>Iniciar sesión</h2>
+        <p class="login-system-name">Reportes especiales</p>
+        <p class="login-pruebas" x-show="login && login.datos && login.datos.entorno === 'PRUEBAS'"><span x-icon="'flask-conical'"></span>Ambiente de PRUEBAS</p>
+        <div class="login-divider"></div>
+
+        <div class="note info" x-show="login && login.aviso" style="margin-bottom:14px"><span x-icon="'info'"></span><div class="sm" x-text="login && login.aviso"></div></div>
+
+        <div class="google-detectando" x-show="login && login.cargando"><span class="spin" x-icon="'loader-circle'"></span>Detectando tu cuenta de Google…</div>
+
+        <template x-if="login && login.datos">
+          <div>
+            <!-- con cuenta y con acceso: «Continuar como …» -->
+            <button type="button" class="google-chip" x-show="login.datos.registrado" @click="entrar()" :disabled="login.entrando">
+              <div class="google-avatar" x-text="login.datos.iniciales"></div>
+              <div class="google-info">
+                <div class="google-label" x-text="login.entrando ? 'Entrando…' : 'Continuar como'"></div>
+                <div class="google-name" x-text="login.datos.nombre"></div>
+                <div class="google-email" x-text="login.datos.correo"></div>
+              </div>
+              <div class="google-g" x-show="!login.entrando">G</div>
+              <span class="spin" x-show="login.entrando" x-icon="'loader-circle'"></span>
+            </button>
+
+            <!-- con cuenta, sin acceso: pedirlo -->
+            <div x-show="login.datos.detectado && !login.datos.registrado">
+              <div class="google-chip estatico">
+                <div class="google-avatar apagado" x-text="login.datos.iniciales"></div>
+                <div class="google-info"><div class="google-label">Entraste con</div>
+                  <div class="google-name" x-text="login.datos.nombre"></div><div class="google-email" x-text="login.datos.correo"></div></div>
+                <div class="google-g">G</div>
+              </div>
+              <template x-if="login.datos.solicitud">
+                <div class="note ok"><span x-icon="'circle-check'"></span><div class="sm"><b>Tu solicitud ya está enviada.</b>
+                  Un administrador de Contraloría la revisa; cuando la apruebe, recarga esta página.</div></div>
+              </template>
+              <template x-if="!login.datos.solicitud">
+                <div>
+                  <div class="note warn" style="margin-bottom:12px"><span x-icon="'lock'"></span><div class="sm"><b>Esta cuenta todavía no tiene acceso.</b>
+                    Pídelo aquí y un administrador de Contraloría lo aprueba.</div></div>
+                  <label class="login-label">¿Para qué lo necesitas?</label>
+                  <textarea class="login-motivo" rows="2" x-model="login.motivo" placeholder="Por ejemplo: dictaminar los atrasos de mi área"></textarea>
+                  <button class="btn gold login-btn" @click="solicitarAcceso()" :disabled="login.enviando || login.motivo.trim().length < 5">
+                    <span x-icon="login.enviando ? 'loader-circle' : 'send'" :class="{spin: login.enviando}"></span>Solicitar acceso</button>
+                </div>
+              </template>
+            </div>
+
+            <!-- sin cuenta detectada -->
+            <div class="note bad" x-show="!login.datos.detectado"><span x-icon="'circle-alert'"></span><div class="sm">
+              <b>No pudimos ver tu cuenta de Google.</b> Abre la página con tu cuenta de la empresa (@ciudadmaderas.com).</div></div>
+
+            <a class="login-otra" :href="login.datos.cambiarCuenta" target="_top"><span x-icon="'user'"></span>Usar otra cuenta de Google</a>
+          </div>
+        </template>
+
+        <div class="note bad" x-show="login && login.error" style="margin-top:12px"><span x-icon="'circle-alert'"></span><div class="sm" x-text="login && login.error"></div></div>
+
+        <div class="login-nota">
+          <span x-icon="'shield-alert'"></span>
+          <div><b>Solo cuentas de la empresa</b><p>Entras con tu cuenta de Google de Ciudad Maderas. La sesión se cierra sola tras 3 horas sin uso.</p></div>
+        </div>
+        <div class="login-pie" x-show="login && login.datos" x-text="login && login.datos ? 'Versión ' + login.datos.version + ' · Contraloría' : ''"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════ Barra lateral ═══════════ -->
+<aside class="sidebar" x-show="listo" x-cloak>
+  <div class="sb-head">
+    <a href="#/inicio" class="brand">
+      <div class="brand-mark"><span x-icon="'file-spreadsheet'"></span></div>
+      <div><div class="brand-title">Reportes especiales</div><div class="brand-sub">Contraloría · Ciudad Maderas</div></div>
+    </a>
+  </div>
+  <nav class="nav">
+    <a href="#/inicio" :class="{active: ruta==='inicio'}"><span x-icon="'house'"></span><span class="nav-text">Inicio</span></a>
+    <div class="nav-label">Reportes</div>
+    <template x-for="m in ini.modulos" :key="m.id">
+      <a :href="m.estado==='activo' ? '#/' + m.id : null" :class="{active: ruta===m.id, prox: m.estado!=='activo'}">
+        <span x-icon="m.icono"></span><span class="nav-text" x-text="m.nombre"></span>
+        <span class="nav-tag" x-show="m.estado!=='activo'">pronto</span>
+        <span class="nav-run spin" x-show="m.id==='atrasos-casas' && ocupado" x-icon="'loader-circle'"></span>
+      </a>
+    </template>
+    <a class="sub" x-show="ini.evaluador && ini.evaluador.configurado" :href="ini.evaluador && ini.evaluador.url" target="_blank">
+      <span x-icon="'list-checks'"></span><span class="nav-text">Hoja de seguimiento ↗</span></a>
+    <div class="nav-label" x-show="esAdmin()">Sistema</div>
+    <a href="#/bitacora" x-show="esAdmin()" :class="{active: ruta==='bitacora'}"><span x-icon="'history'"></span><span class="nav-text">Bitácora</span></a>
+    <a href="#/configuracion" x-show="esAdmin()" :class="{active: ruta==='configuracion'}"><span x-icon="'settings'"></span><span class="nav-text">Configuración</span>
+      <span class="dot" :class="nivelCrm()"></span></a>
+  </nav>
+  <div class="sb-foot">
+    <button class="sb-btn" @click="cambiarTema()"><span x-icon="iconoTema()"></span><span x-text="nombreTema()"></span></button>
+    <button class="sb-btn" @click="salir()"><span x-icon="'log-out'"></span><span>Cerrar sesión</span></button>
+    <div class="sb-ver" x-text="'Versión ' + ini.version + ' · ' + (ini.usuario ? ini.usuario.correo : '')"></div>
+  </div>
+</aside>
+<div class="scrim" x-show="menu" @click="menu=false" x-cloak></div>
+
+<!-- ═══════════ Contenido ═══════════ -->
+<main class="main" x-show="listo" x-cloak>
+  <header class="topbar">
+    <button class="icon-btn menu-btn" @click="menu=!menu" aria-label="Menú"><span x-icon="'layout-grid'"></span></button>
+    <div class="crumbs" x-text="titulo()"></div>
+    <div class="topbar-right">
+      <button class="job-pill" x-show="ocupado" x-cloak>
+        <span class="spin" x-icon="'loader-circle'"></span>
+        <span x-text="ocupado + (corrida && !corrida.final ? ' · ' + progreso() + '%' : '')"></span>
+        <span class="mono" x-text="corrida ? transcurridoCorrida() : transcurrido"></span>
+      </button>
+      <span class="badge neutral" x-show="ini.usuario" x-text="nombreRol()"></span>
+    </div>
+  </header>
+
+  <div class="page">
+
+  <!-- ─────────── CORRIDA EN CURSO: la vista del reporte de Bere ───────────
+       % que nunca retrocede, rayas que corren hacia atrás, el trabajo real (lote/día en curso), algo que leer
+       mientras tanto y avisar al terminar. El avance lo deja el servidor en Progreso.gs y se pide cada 1.5 s. -->
+  <template x-if="corrida"><div class="viaje">
+
+    <template x-if="!corrida.final"><div class="stack">
+      <div class="viaje-head">
+        <div class="grow">
+          <div class="eyebrow-oro" x-text="(corrida.accion==='descargar' ? 'Descarga del día' : 'Atrasos de la semana') + ' · ' + hoyLargo()"></div>
+          <h1 class="viaje-h1" x-text="fraseCorrida()"></h1>
+          <template x-for="m in [mensajeCorrida()]" :key="m"><p class="viaje-msg" x-text="m"></p></template>
+        </div>
+        <div class="viaje-pct"><span x-text="progreso()"></span><small>%</small></div>
+      </div>
+
+      <div class="mega" role="progressbar" aria-valuemin="0" aria-valuemax="100" :aria-valuenow="progreso()">
+        <div class="mega-fill" :style="'width:' + Math.max(progreso(), 3) + '%'"></div>
+      </div>
+
+      <div class="etapas" :style="'grid-template-columns: repeat(' + etapasCorrida().length + ', minmax(0, 1fr))'">
+        <template x-for="et in etapasCorrida()" :key="et.nombre">
+          <div class="etapa" :class="et.estado">
+            <span class="etapa-n" x-icon="et.estado==='ok' ? 'check' : et.icono"></span>
+            <span class="etapa-t" x-text="et.nombre"></span>
+          </div>
+        </template>
+      </div>
+
+      <div class="viaje-grid">
+        <div class="tarjeta-viva">
+          <div class="tv-label"><span class="pulso"></span>Ahora mismo</div>
+          <template x-for="l in [actualCorrida()]" :key="l"><div class="tv-lote" x-text="l"></div></template>
+          <div class="tv-sub" x-text="detalleCorrida()"></div>
+          <div class="mini-bar" x-show="corrida.prog && corrida.prog.total > 1"><span :style="'width:' + avanceEtapa() + '%'"></span></div>
+        </div>
+        <div class="cifras">
+          <div class="cifra"><div class="cifra-v" x-text="corrida.prog ? corrida.prog.consultas : 0"></div><div class="cifra-l">consultas al CRM</div></div>
+          <div class="cifra"><div class="cifra-v mono" x-text="transcurridoCorrida()"></div><div class="cifra-l">llevamos</div></div>
+          <div class="cifra oro"><div class="cifra-v" x-text="restanteCorrida()"></div><div class="cifra-l">faltan aprox.</div></div>
+        </div>
+        <div class="recientes">
+          <div class="tv-label">Ya quedaron</div>
+          <div class="chips">
+            <template x-for="r in (corrida.prog ? corrida.prog.recientes : [])" :key="r.k">
+              <span class="chip-lote"><span x-icon="'check'"></span><span x-text="r.nombre"></span></span>
+            </template>
+            <span class="muted sm" x-show="!corrida.prog || !corrida.prog.recientes.length">Aquí van apareciendo los días y lotes que ya quedaron ✨</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="note warn" x-show="estancado()" x-cloak><span x-icon="'timer'"></span>
+        <div><b>El CRM se está tardando en contestar.</b> No pasa nada: seguimos esperando, y si no contesta lo reintentamos solos.</div></div>
+      <div class="viaje-pie"><span x-icon="'info'"></span>
+        <span>Esto corre en los servidores de Google: <b>puedes minimizar o incluso cerrar esta pestaña</b>; al volver a abrir la página, aquí verás cómo va.</span></div>
+    </div></template>
+
+    <template x-if="corrida.final && corrida.final.ok"><div class="exito">
+      <div class="exito-ic"><span x-icon="'circle-check'"></span></div>
+      <template x-if="corrida.accion==='descargar'"><div>
+        <h1 x-text="corrida.final.resultado && corrida.final.resultado.yaExistia ? 'Hoy ya estaba descargado' : '¡La descarga de hoy quedó guardada! 🎉'"></h1>
+        <p x-text="'Se guardó en Drive en ' + transcurridoCorrida() + '. Cuenta para el reporte de esta semana.'"></p>
+        <div class="exito-cifras" x-show="corrida.final.resultado && corrida.final.resultado.info">
+          <div><b x-text="corrida.final.resultado && corrida.final.resultado.info ? corrida.final.resultado.info.procesos : ''"></b><span>procesos en curso</span></div>
+          <div><b x-text="corrida.final.resultado && corrida.final.resultado.info ? corrida.final.resultado.info.filas : ''"></b><span>filas del reporte</span></div>
+        </div>
+      </div></template>
+      <template x-if="corrida.accion==='generar'"><div>
+        <h1>¡Los Excel de la semana están listos! 🎉</h1>
+        <p x-text="'Quedaron en Drive en ' + transcurridoCorrida() + ', uno por departamento, con el formato de Silvia.'"></p>
+        <div class="exito-cifras" x-show="corrida.final.resultado && corrida.final.resultado.deptos">
+          <template x-for="d in deptos" :key="d">
+            <div><b x-text="corrida.final.resultado.deptos[d].lotes"></b>
+              <span x-text="corrida.final.resultado.deptos[d].titulo + ' · ' + dinero(corrida.final.resultado.deptos[d].total)"></span></div>
+          </template>
+        </div>
+      </div></template>
+      <div class="row" style="justify-content:center">
+        <a class="btn gold lg" x-show="corrida.accion==='generar' && corrida.final.resultado && corrida.final.resultado.carpeta"
+           :href="corrida.final.resultado && corrida.final.resultado.carpeta ? corrida.final.resultado.carpeta.url : null" target="_blank">
+          <span x-icon="'folder-open'"></span>Abrir los Excel</a>
+        <button class="btn lg" :class="{gold: corrida.accion==='descargar'}" @click="cerrarCorrida('atrasos-casas')"><span x-icon="'timer'"></span>Ver la semana</button>
+        <button class="btn lg" x-show="corrida.accion==='generar' && corrida.final.resultado && corrida.final.resultado.evaluador && corrida.final.resultado.evaluador.nuevos"
+                @click="cerrarCorrida(); irSeguimiento('notificar', at && at.semana.lunes)"><span x-icon="'mail'"></span>Notificar a las áreas</button>
+      </div>
+    </div></template>
+
+    <template x-if="corrida.final && !corrida.final.ok"><div class="card magia">
+      <div class="magia-top">
+        <div class="magia-ic bad"><span x-icon="'circle-x'"></span></div>
+        <div class="grow">
+          <h2>No se pudo terminar</h2>
+          <p x-text="corrida.final.mensaje"></p>
+          <p class="muted sm" style="margin-top:4px">Quedó anotado en la Bitácora. Lo que ya se había guardado en Drive no se pierde.</p>
+        </div>
+      </div>
+      <div class="row" style="margin-top:18px">
+        <button class="btn gold" @click="cerrarCorrida('atrasos-casas')"><span x-icon="'arrow-left'"></span>Volver</button>
+        <button class="btn" @click="cerrarCorrida('bitacora')"><span x-icon="'history'"></span>Ver la bitácora</button>
+      </div>
+    </div></template>
+  </div></template>
+
+  <!-- ─────────── INICIO ─────────── -->
+  <template x-if="ruta==='inicio' && !corrida">
+    <section class="stack">
+      <div class="hero">
+        <div style="position:relative; z-index:1">
+          <div class="eyebrow" x-text="saludo()"></div>
+          <h1>Reportes especiales de Contraloría</h1>
+          <p>Las descargas del CRM y los Excel de la semana se hacen solos. El seguimiento de cada atraso (a quién avisaste,
+             si se multa y qué pasa a CH) se lleva en la hoja de seguimiento.</p>
+          <div class="row">
+            <button class="btn gold lg" x-show="ini.evaluador && ini.evaluador.configurado" @click="irSeguimiento('abiertos')">
+              <span x-icon="'list-checks'"></span>Abrir la hoja de seguimiento ↗</button>
+            <a class="btn lg" :class="{gold: !(ini.evaluador && ini.evaluador.configurado)}" href="#/atrasos-casas">
+              <span x-icon="'timer'"></span>Atrasos de la semana</a>
+          </div>
+        </div>
+        <div class="hero-side">
+          <div class="hs-label">Atrasos · esta semana</div>
+          <div class="hs-value" x-text="at ? diasOk() + ' de 5 días' : '—'"></div>
+          <div class="hs-sub" x-text="at && at.ultimaDescarga ? 'Última descarga: ' + fechaHora(at.ultimaDescarga.info.descargado) : 'Sin descargas todavía'"></div>
+          <span class="badge" :class="faltanDias() ? 'bad' : 'ok'" x-show="at" x-text="faltanDias() ? 'Falta ' + faltanDias() + ' día(s)' : 'Al corriente'"></span>
+        </div>
+      </div>
+
+      <div class="note bad" x-show="ini.crm && ini.crm.rechazada" x-cloak><span x-icon="'triangle-alert'"></span>
+        <div><b>El CRM rechazó la contraseña guardada.</b> Las descargas automáticas están detenidas hasta que se actualice
+          en <a class="link" href="#/configuracion">Configuración</a>.</div></div>
+      <div class="note warn" x-show="ini.crm && !ini.crm.configurada" x-cloak><span x-icon="'key-round'"></span>
+        <div><b>Falta la cuenta del CRM.</b> Sin ella no se puede descargar nada.
+          <a class="link" href="#/configuracion">Configurarla</a></div></div>
+
+
+      <div>
+        <h4 style="margin-bottom:12px">Reportes</h4>
+        <div class="mods">
+          <template x-for="m in ini.modulos" :key="m.id">
+            <a class="card mod" :class="{prox: m.estado!=='activo'}" :href="m.estado==='activo' ? '#/' + m.id : null">
+              <div class="row" style="justify-content:space-between">
+                <div class="mod-ic"><span x-icon="m.icono"></span></div>
+                <span class="badge" :class="m.estado==='activo' ? 'ok' : 'neutral'" x-text="m.estado==='activo' ? 'Activo' : 'Próximamente'"></span>
+              </div>
+              <h3 x-text="m.nombre"></h3>
+              <p x-text="m.descripcion"></p>
+            </a>
+          </template>
+        </div>
+      </div>
+    </section>
+  </template>
+
+  <!-- ─────────── ATRASOS DE CASAS ─────────── -->
+  <template x-if="ruta==='atrasos-casas' && !corrida">
+    <section class="stack">
+      <div class="row" style="justify-content:space-between">
+        <div>
+          <div class="eyebrow-oro">Casas Premium</div>
+          <h1>Atrasos de casas</h1>
+        </div>
+        <div class="semana-nav">
+          <button class="icon-btn" @click="moverSemana(-7)" aria-label="Semana anterior"><span x-icon="'chevron-left'"></span></button>
+          <div class="rango" x-text="at ? rangoSemana() : '…'"></div>
+          <button class="icon-btn" @click="moverSemana(7)" :disabled="esSemanaActual()" aria-label="Semana siguiente"><span x-icon="'chevron-right'"></span></button>
+          <button class="btn sm ghost" x-show="!esSemanaActual()" @click="irSemana(null)">Esta semana</button>
+        </div>
+      </div>
+
+      <div class="empty card" x-show="!at"><span class="spin" x-icon="'loader-circle'"></span>Cargando la semana…</div>
+
+      <template x-if="at"><div class="stack">
+
+        <!-- descargas de la semana -->
+        <div class="card">
+          <div class="card-head">
+            <h3><span x-icon="'cloud'"></span>Descargas del CRM</h3>
+            <div class="row" x-show="esAdmin()">
+              <button class="btn sm ghost" :disabled="!!ocupado" @click="excelesDiarios()" title="El reporte «en proceso» de cada día, en la carpeta de la semana">
+                <span x-icon="'file-spreadsheet'"></span>Excel diarios de esta semana</button>
+              <button class="btn sm" :disabled="!!ocupado" @click="descargarHoy(hoyDescargado())">
+                <span x-icon="'refresh-cw'"></span><span x-text="hoyDescargado() ? 'Volver a descargar hoy' : 'Descargar hoy'"></span></button>
+            </div>
+          </div>
+          <div class="dias">
+            <template x-for="d in at.dias" :key="d.fecha">
+              <div class="dia" :class="d.estado">
+                <div class="dia-top"><span x-text="d.nombre + ' ' + d.fecha.slice(8)"></span>
+                  <span x-icon="{ok:'circle-check', falta:'circle-x', hoy:'timer', futuro:'calendar'}[d.estado]"></span></div>
+                <div class="dia-sub" x-text="textoDia(d)"></div>
+              </div>
+            </template>
+          </div>
+          <div class="note warn" style="margin-top:14px" x-show="faltanDias() && !at.resumen" x-cloak><span x-icon="'triangle-alert'"></span>
+            <div>Faltan días de esta semana. Los lotes que estuvieron atrasados solo esos días y ya avanzaron
+              <b>no van a salir</b> en el reporte. Un día pasado ya no se puede recuperar del CRM.</div></div>
+          <p class="muted sm" style="margin-top:12px">Se descarga solo cada día hábil a las 8:00 (1 petición al CRM).</p>
+        </div>
+
+        <!-- sin generar -->
+        <div class="card empty" x-show="!at.resumen">
+          <span x-icon="'file-spreadsheet'"></span>
+          <h3 style="margin-bottom:6px">Esta semana todavía no se genera</h3>
+          <p class="sm" style="margin-bottom:16px">Se genera sola el lunes siguiente a las 8:30. Puedes generarla antes con lo que ya
+            esté descargado.</p>
+          <button class="btn gold" x-show="esAdmin()" :disabled="!!ocupado || !diasOk()" @click="generar()">
+            <span x-icon="'sparkles'"></span>Generar con lo descargado</button>
+        </div>
+
+        <!-- resultados -->
+        <template x-if="at.resumen"><div class="stack">
+          <!-- 1) lo que hay que hacer ahora: una sola llamada a la acción -->
+          <div class="siguiente" x-show="at.resumen.evaluador && !at.resumen.evaluador.error && !at.resumen.evaluador.omitido" x-cloak>
+            <div class="siguiente-ic"><span x-icon="'list-checks'"></span></div>
+            <div class="grow">
+              <div class="eyebrow-oro">Siguiente paso</div>
+              <div class="siguiente-t">Los lotes ya están en la hoja de seguimiento</div>
+              <div class="sm muted">Desde la hoja: menú Atrasos ▸ Crear borradores, y ahí mismo se anota a quién se avisó y qué se multa.</div>
+            </div>
+            <button class="btn gold" @click="irSeguimiento()"><span x-icon="'external-link'"></span>Abrir la hoja</button>
+          </div>
+          <div class="note bad" x-show="at.resumen.evaluador && (at.resumen.evaluador.error || at.resumen.evaluador.omitido)" x-cloak>
+            <span x-icon="'triangle-alert'"></span>
+            <div class="sm"><b>No se llenó el Evaluador.</b>
+              <span x-text="at.resumen.evaluador && (at.resumen.evaluador.error || at.resumen.evaluador.omitido)"></span></div></div>
+          <div class="note bad" x-show="at.resumen.conteoDistinto.length" x-cloak><span x-icon="'circle-alert'"></span>
+            <div><b x-text="'En ' + at.resumen.conteoDistinto.length + ' lote(s) el CRM cuenta distinto que nosotros:'"></b>
+              <span class="sm" x-text="at.resumen.conteoDistinto.map(function (x) { return x.lote + ' (CRM ' + x.crm + ' días, nosotros ' + x.nuestro + ')'; }).join(' · ')"></span>
+              <div class="sm muted">El reporte usa el número del CRM. Si esto se repite en muchos lotes varias semanas, pregunta a sistemas si cambió su forma de contar.</div></div></div>
+
+          <div class="kpis">
+            <template x-for="d in deptos" :key="d">
+              <div class="kpi" :class="at.resumen.deptos[d].lotes ? 'warn' : 'ok'">
+                <div class="kpi-top"><span x-text="at.resumen.deptos[d].titulo"></span><span x-icon="'timer'"></span></div>
+                <div class="kpi-val" x-text="at.resumen.deptos[d].lotes + ' lotes'"></div>
+                <div class="kpi-sub dinero" x-text="dinero(at.resumen.deptos[d].total)"></div>
+              </div>
+            </template>
+          </div>
+
+          <!-- 2) lo que hay que revisar a mano: una lista compacta, solo si hay algo -->
+          <div class="card" x-show="hayQueRevisar()" x-cloak>
+            <div class="card-head"><h3><span x-icon="'file-search'"></span>Para revisar a mano</h3></div>
+            <ul class="revisar">
+              <li x-show="faltanResumen().length">
+                <span class="rv-ic warn" x-icon="'triangle-alert'"></span>
+                <div class="grow"><b x-text="'Se generó sin ' + faltanResumen().length + ' día(s): ' + faltanResumen().map(fechaCorta).join(', ')"></b>
+                  <div class="sm muted">Los lotes atrasados solo esos días no salen en el reporte. Un día pasado ya no se recupera del CRM.</div></div>
+              </li>
+              <li x-show="at.resumen.rechazos && (at.resumen.rechazos.lotes.length || at.resumen.rechazos.sinHistorial.length)">
+                <span class="rv-ic warn" x-icon="'undo-2'"></span>
+                <div class="grow"><b x-text="at.resumen.rechazos && (at.resumen.rechazos.lotes.length + ' lote(s) rebotaron')"></b>
+                  <div class="sm muted">El CRM reinició su conteo. Siguen en el Excel con los días del CRM; revisa cuántos corresponden.
+                    <span x-show="at.resumen.rechazos && at.resumen.rechazos.sinHistorial.length"
+                          x-text="at.resumen.rechazos && (at.resumen.rechazos.sinHistorial.length + ' sin historial: no se pudo revisar si rebotaron.')"></span></div></div>
+                <a class="btn sm" x-show="at.resumen.rechazos && at.resumen.rechazos.archivo" :href="at.resumen.rechazos && at.resumen.rechazos.archivo && at.resumen.rechazos.archivo.url" target="_blank">
+                  <span x-icon="'external-link'"></span>Ver la lista</a>
+              </li>
+              <li x-show="at.resumen.revisar.lotes.length">
+                <span class="rv-ic warn" x-icon="'file-search'"></span>
+                <div class="grow"><b x-text="at.resumen.revisar.lotes.length + ' lote(s) en estatus 2 sin resolver'"></b>
+                  <div class="sm muted">No se pudo saber si los tenía Administración o Proyectos. Revisa su historial.</div></div>
+                <a class="btn sm" x-show="at.resumen.revisar.archivo" :href="at.resumen.revisar.archivo && at.resumen.revisar.archivo.url" target="_blank">
+                  <span x-icon="'external-link'"></span>Ver la lista</a>
+              </li>
+              <li x-show="at.resumen.excluidos && at.resumen.excluidos.length">
+                <span class="rv-ic info" x-icon="'eye-off'"></span>
+                <div class="grow"><b x-text="(at.resumen.excluidos || []).length + ' lote(s) excluidos: ' + (at.resumen.excluidos || []).map(function (x) { return x.lote; }).join(', ')"></b>
+                  <div class="sm muted">Están en «Lotes excluidos» del Evaluador: no salen en el Excel ni en el seguimiento. Solo para que lo sepas.</div></div>
+              </li>
+              <li x-show="at.resumen.deptos.JURIDICO.obra && at.resumen.deptos.JURIDICO.obra.length">
+                <span class="rv-ic info" x-icon="'house'"></span>
+                <div class="grow"><b x-text="'Contrato de inicio de obra: ' + (at.resumen.deptos.JURIDICO.obra || []).join(', ')"></b>
+                  <div class="sm muted">Se calcularon con 3 días y solo se multa a la Dirección de Titulación. Solo para que lo sepas.</div></div>
+              </li>
+            </ul>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h3><span x-icon="'file-spreadsheet'"></span>Excel de la semana</h3>
+              <div class="row">
+                <a class="btn sm" :href="at.resumen.carpeta.url" target="_blank"><span x-icon="'folder-open'"></span>Abrir carpeta</a>
+                <button class="btn sm" x-show="esAdmin()" :disabled="!!ocupado" @click="generar()">
+                  <span x-icon="'refresh-cw'"></span>Volver a generar</button>
+              </div>
+            </div>
+            <table class="tabla">
+              <thead><tr><th>Departamento</th><th class="right">Lotes</th><th class="right">Filas</th><th class="right">Monto</th><th></th></tr></thead>
+              <tbody>
+                <template x-for="d in deptos" :key="d">
+                  <tr>
+                    <td><b x-text="at.resumen.deptos[d].titulo"></b></td>
+                    <td class="right" x-text="at.resumen.deptos[d].lotes"></td>
+                    <td class="right" x-text="at.resumen.deptos[d].filas"></td>
+                    <td class="right dinero" x-text="dinero(at.resumen.deptos[d].total)"></td>
+                    <td class="right"><a class="btn sm" :href="at.resumen.deptos[d].archivo.url" target="_blank">
+                      <span x-icon="'external-link'"></span>Excel</a></td>
+                  </tr>
+                </template>
+                <tr class="total"><td>Total</td><td class="right" x-text="totalLotes()"></td><td></td>
+                  <td class="right dinero" x-text="dinero(totalMonto())"></td><td></td></tr>
+              </tbody>
+            </table>
+            <!-- 3) lo informativo: una línea al pie -->
+            <p class="muted sm pie-datos" x-text="pieResumen()"></p>
+          </div>
+        </div></template>
+
+        <!-- semanas anteriores -->
+        <div class="card" x-show="at.semanas.length">
+          <div class="card-head"><h3><span x-icon="'history'"></span>Semanas generadas</h3>
+            <a class="btn sm ghost" :href="at.carpetaSalidas" target="_blank"><span x-icon="'folder-open'"></span>Todas en Drive</a></div>
+          <table class="tabla">
+            <thead><tr><th>Semana</th><th class="right">Lotes</th><th class="right">Monto</th><th>Generada</th><th></th></tr></thead>
+            <tbody>
+              <template x-for="s in at.semanas" :key="s.lunes">
+                <tr>
+                  <td x-text="s.carpeta"></td><td class="right" x-text="s.lotes"></td>
+                  <td class="right dinero" x-text="dinero(s.total)"></td><td class="muted sm" x-text="fechaHora(s.generado)"></td>
+                  <td class="right"><button class="btn sm" @click="irSemana(s.lunes)" :disabled="s.lunes===at.semana.lunes">Ver</button></td>
+                </tr>
+              </template>
+            </tbody>
+          </table>
+        </div>
+      </div></template>
+    </section>
+  </template>
+
+  <!-- ─────────── BITÁCORA ─────────── -->
+  <template x-if="ruta==='bitacora' && !corrida">
+    <section class="stack">
+      <div class="card">
+        <div class="card-head"><h3><span x-icon="'history'"></span>Últimas corridas</h3>
+          <button class="btn sm" @click="cargarBitacora()"><span x-icon="'refresh-cw'"></span>Actualizar</button></div>
+        <div class="empty" x-show="bitacora && !bitacora.length"><span x-icon="'list-checks'"></span>Todavía no hay corridas.</div>
+        <table class="tabla" x-show="bitacora && bitacora.length">
+          <thead><tr><th>Fecha</th><th>Qué</th><th>Quién</th><th>Resultado</th><th class="right">Peticiones</th><th>Detalle</th></tr></thead>
+          <tbody>
+            <template x-for="(b, i) in bitacora" :key="i">
+              <tr>
+                <td class="nowrap sm" x-text="fechaHora(b.fecha)"></td>
+                <td x-text="b.accion"></td>
+                <td class="sm muted" x-text="b.quien + ' · ' + b.origen"></td>
+                <td><span class="badge" :class="b.resultado==='OK' ? 'ok' : 'bad'" x-text="b.resultado"></span></td>
+                <td class="right" x-text="b.peticiones"></td>
+                <td class="sm muted" x-text="b.detalle"></td>
+              </tr>
+            </template>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </template>
+
+  <!-- ─────────── CONFIGURACIÓN ─────────── -->
+  <template x-if="ruta==='configuracion' && !corrida">
+    <section class="stack">
+      <div class="card">
+        <div class="card-head"><h3><span x-icon="'database'"></span>Cuenta del CRM Casas</h3>
+          <span class="badge" :class="nivelCrm()" x-text="textoCrm()"></span></div>
+        <p class="muted sm" style="margin-bottom:14px">Con esta cuenta se descargan los reportes. Se guarda en el script, nunca en
+          la hoja ni en la página. Si el CRM la rechaza, todo se detiene tras <b>un solo intento</b>, para no bloquearla.</p>
+        <div class="row sm" style="margin-bottom:14px" x-show="ini.crm.configurada">
+          <span class="muted">Usuario:</span><b class="mono" x-text="ini.crm.usuario"></b>
+          <span class="muted" x-text="'· guardada ' + fechaHora(ini.crm.guardada)"></span>
+        </div>
+        <template x-if="esAdmin()"><div>
+          <form class="form" @submit.prevent="guardarCrm()">
+            <div class="campo"><label>Usuario del CRM</label><input class="input" x-model="crmForm.usuario" autocomplete="off"></div>
+            <div class="campo"><label>Contraseña</label><input class="input" type="password" x-model="crmForm.password" autocomplete="new-password"></div>
+            <button class="btn gold" type="submit" :disabled="!!ocupado || !crmForm.usuario || !crmForm.password">
+              <span x-icon="'key-round'"></span>Guardar</button>
+          </form>
+          <button class="btn sm" style="margin-top:12px" x-show="ini.crm.configurada" :disabled="!!ocupado" @click="probarCrm()">
+            <span x-icon="'plug-zap'"></span>Probar conexión</button>
+        </div></template>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h3><span x-icon="'list-checks'"></span>Evaluador (dictamen de atrasos)</h3>
+          <span class="badge" :class="ini.evaluador && ini.evaluador.configurado ? 'ok' : 'warn'"
+                x-text="ini.evaluador && ini.evaluador.configurado ? 'Conectado' : 'Sin conectar'"></span></div>
+        <p class="muted sm" style="margin-bottom:14px">Cada lunes, al generar la semana, los lotes con atraso se agregan al
+          Evaluador con su contexto (topográfico, contrato, rebotes, último movimiento). Solo se escriben esas columnas:
+          lo que captura Contraloría nunca se toca. El Sheet debe estar compartido <b>con permiso de edición</b> con la cuenta
+          de la micro página.</p>
+        <div class="row sm" style="margin-bottom:14px" x-show="ini.evaluador && ini.evaluador.configurado">
+          <span class="muted">Sheet:</span><b x-text="ini.evaluador && ini.evaluador.nombre"></b>
+          <span class="muted" x-text="'· pestaña ' + (ini.evaluador && ini.evaluador.pestana)"></span>
+          <a class="btn sm" :href="ini.evaluador && ini.evaluador.url" target="_blank"><span x-icon="'external-link'"></span>Abrir</a>
+        </div>
+        <template x-if="esAdmin()"><form class="form" @submit.prevent="guardarEvaluador()">
+          <div class="campo"><label>Liga del Sheet del Evaluador</label>
+            <input class="input" x-model="evaluadorUrl" placeholder="docs.google.com/spreadsheets/d/…" autocomplete="off"></div>
+          <button class="btn gold" type="submit" :disabled="!!ocupado || !evaluadorUrl"><span x-icon="'plug-zap'"></span>Conectar</button>
+        </form></template>
+      </div>
+
+
+      <div class="card" x-show="esAdmin()">
+        <div class="card-head"><h3><span x-icon="'user'"></span>Solicitudes de acceso</h3>
+          <span class="badge" :class="solicitudesAcceso.length ? 'warn' : 'ok'" x-text="solicitudesAcceso.length ? solicitudesAcceso.length + ' pendiente(s)' : 'Sin pendientes'"></span></div>
+        <p class="muted sm" x-show="!solicitudesAcceso.length">Quien entra con una cuenta que no está en USUARIOS puede pedir acceso desde el inicio de sesión; aparece aquí.</p>
+        <div class="tabla-scroll" x-show="solicitudesAcceso.length">
+          <table class="tabla">
+            <thead><tr><th>Cuenta</th><th>Para qué</th><th>Pidió</th><th class="right">Dar acceso como</th></tr></thead>
+            <tbody>
+              <template x-for="s in solicitudesAcceso" :key="s.fila">
+                <tr>
+                  <td><b x-text="s.correo"></b></td>
+                  <td class="sm" x-text="s.motivo"></td>
+                  <td class="sm muted" x-text="fechaEvento(s.fecha.slice(0, 16).replace('T', ' '))"></td>
+                  <td class="right" style="white-space:nowrap">
+                    <button class="btn sm" :disabled="!!ocupado" @click="resolverSolicitud(s, 'LECTURA')" title="Solo ver">Lectura</button>
+                    <button class="btn sm" :disabled="!!ocupado" @click="resolverSolicitud(s, 'ANALISTA')" title="Dictaminar y mandar a CH">Analista</button>
+                    <button class="btn sm" :disabled="!!ocupado" @click="resolverSolicitud(s, 'ADMIN')" title="Todo, incluida la configuración">Admin</button>
+                    <button class="btn sm" :disabled="!!ocupado" @click="resolverSolicitud(s, '')" title="Rechazar"><span x-icon="'x'"></span></button>
+                  </td>
+                </tr>
+              </template>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="grid2">
+        <div class="card">
+          <div class="card-head"><h3><span x-icon="'sliders-horizontal'"></span>Reglas de Atrasos</h3></div>
+          <p class="muted sm" style="margin-bottom:12px">Plazos por estatus, tarifas por puesto, la línea de personas de cada
+            departamento y los días festivos viven en la hoja de datos. Lo que cambies ahí se usa en la siguiente generación.</p>
+          <ul class="sm muted" style="margin:0 0 14px 18px; padding:0">
+            <li><b>ATRASOS_TIEMPOS</b>: días permitidos por estatus</li>
+            <li><b>ATRASOS_TARIFAS</b>: multa por día por puesto</li>
+            <li><b>ATRASOS_LINEA</b>: personas por departamento (<code>@responsableContraloria</code> = la del lote)</li>
+            <li><b>FESTIVOS</b>: vacía a propósito; el CRM cuenta los asuetos como hábiles</li>
+          </ul>
+          <a class="btn sm" x-show="ini.hojaDatos" :href="ini.hojaDatos" target="_blank"><span x-icon="'external-link'"></span>Abrir la hoja de datos</a>
+        </div>
+        <div class="card">
+          <div class="card-head"><h3><span x-icon="'timer'"></span>Tareas automáticas</h3>
+            <span class="badge" :class="ini.activadores.length >= 2 ? 'ok' : 'bad'" x-text="ini.activadores.length >= 2 ? 'Activas' : 'Sin instalar'"></span></div>
+          <ul class="steps">
+            <li class="step" :class="ini.activadores.indexOf('tareaDescargaDiaria') >= 0 ? 'ok' : 'error'">
+              <div class="step-ic"><span x-icon="'cloud'"></span></div>
+              <div><div class="step-t">Descarga diaria</div><div class="step-m">Lunes a viernes, 8:00 · 1 petición al CRM</div></div></li>
+            <li class="step" :class="ini.activadores.indexOf('tareaGenerarSemana') >= 0 ? 'ok' : 'error'">
+              <div class="step-ic"><span x-icon="'sparkles'"></span></div>
+              <div><div class="step-t">Generar la semana anterior</div><div class="step-m">Lunes, 8:30 · historial de los lotes con atraso</div></div></li>
+          </ul>
+          <button class="btn sm" style="margin-top:10px" x-show="esAdmin() && ini.entorno!=='PRUEBAS'" :disabled="!!ocupado" @click="instalarActivadores()">
+            <span x-icon="'refresh-cw'"></span>Reinstalar</button>
+          <p class="muted" style="margin-top:10px" x-show="ini.entorno==='PRUEBAS'">En Pruebas no hay tareas automáticas: los días salen del Real o de «reproducir».</p>
+        </div>
+        <div class="card" x-show="ini.entorno==='PRUEBAS' && esAdmin()">
+          <div class="card-head"><h3><span x-icon="'flask-conical'"></span>Reiniciar pruebas</h3></div>
+          <p class="muted">Borra las semanas generadas en Pruebas (Excel y resúmenes) para volver a reproducirlas. El
+            Evaluador de pruebas se reinicia aparte, con <code>limpiar_evaluador.py</code>.</p>
+          <button class="btn sm btn-peligro" style="margin-top:10px" :disabled="!!ocupado" @click="reiniciarPruebas()">
+            <span x-icon="'rotate-ccw'"></span>Reiniciar pruebas</button>
+        </div>
+      </div>
+    </section>
+  </template>
+
+  </div>
+
+</main>
+
+</div>
+
+<div class="toasts">
+  <template x-for="t in toasts" :key="t.id">
+    <div class="toast" :class="{bad: t.mal}"><span x-icon="t.mal ? 'circle-alert' : 'circle-check'"></span><span class="grow" x-text="t.texto"></span>
+      <button class="toast-acc" x-show="t.accion" @click="usarAviso(t)" x-text="t.accion && t.accion.texto"></button></div>
+  </template>
+</div>
+</body>
+</html>

@@ -1,0 +1,19 @@
+{
+  "name": "reportes-especiales-contraloria",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Micro página de reportes especiales de Contraloría (Apps Script). Primer módulo: Atrasos de casas.",
+  "scripts": {
+    "test": "node --test tests/*.test.js",
+    "estilo": "node tools/copiar-estilo.js",
+    "fixture": "\"../../DISPERSION DE COMISIONES UPGRADE/motor/.venv/Scripts/python.exe\" -I tools/fixture_desde_dl.py --fecha 2026-11-27",
+    "push": "npm test && clasp push --force",
+    "deploy": "npm run push && clasp create-deployment -i AKfycbwx7wHKI_WSlROtGb5lLJS6A4eLZvYmK4Y7fSLnQpkqYu-XrWtqhVL7De_4qauihmYF9w -d \"actualización\"",
+    "push:pruebas": "npm test && clasp -P .clasp.pruebas.json push --force",
+    "deploy:pruebas": "npm run push:pruebas && clasp -P .clasp.pruebas.json create-deployment -i AKfycbx6uZntrTRfb1e5KWl7HeQj-CtlE3zRhKHNOXgLfytDVwp7E2SXzGgWDF0p-K4I74Lx -d \"actualización\"",
+    "open": "clasp open-script",
+    "logs": "clasp logs",
+    "deploy:hoja:pruebas": "npm test && node -e \"require('fs').copyFileSync('borradores/src/Codigo.gs','menu-hoja/src/Borradores.gs')\" && cd menu-hoja && clasp -P .clasp.pruebas.json push --force",
+    "deploy:hoja": "npm test && node -e \"require('fs').copyFileSync('borradores/src/Codigo.gs','menu-hoja/src/Borradores.gs')\" && cd menu-hoja && clasp -P .clasp.json push --force"
+  }
+}

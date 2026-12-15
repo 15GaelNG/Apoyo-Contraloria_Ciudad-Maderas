@@ -1,0 +1,550 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bitácora Upgrade</title>
+  <!-- ícono de la ventana y de la barra de tareas (Edge --app usa el favicon): libreta con palomita -->
+  <link rel="icon" type="image/svg+xml" sizes="any" href="icono.svg">
+  <link rel="icon" type="image/png" sizes="512x512" href="icono-512.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="app.css">
+  <script src="vendor/icons.js"></script>
+  <script src="app.js" defer></script>
+  <script src="vendor/alpine-3.14.1.min.js" defer></script>
+</head>
+<body x-data="bit" :class="{'menu-open': menu}">
+
+<!-- ═══════════ Pantallas de bloqueo ═══════════ -->
+<div class="boot" x-show="cargando" x-cloak>
+  <div class="center"><div class="brand-mark lg pulse"><svg class="mark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 12h4M10 12l7-6M10 12h7M10 12l7 6"/><circle cx="5" cy="12" r="2.2" fill="currentColor" stroke="none"/><circle cx="18.2" cy="5.4" r="1.9" fill="currentColor" stroke="none"/><circle cx="18.6" cy="12" r="1.9" fill="currentColor" stroke="none"/><circle cx="18.2" cy="18.6" r="1.9" fill="currentColor" stroke="none"/></svg></div><p>Cargando…</p></div>
+</div>
+<div class="overlay" x-show="sinConexion || cerrada" x-cloak>
+  <div class="overlay-card">
+    <div class="brand-mark lg"><svg class="mark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 12h4M10 12l7-6M10 12h7M10 12l7 6"/><circle cx="5" cy="12" r="2.2" fill="currentColor" stroke="none"/><circle cx="18.2" cy="5.4" r="1.9" fill="currentColor" stroke="none"/><circle cx="18.6" cy="12" r="1.9" fill="currentColor" stroke="none"/><circle cx="18.2" cy="18.6" r="1.9" fill="currentColor" stroke="none"/></svg></div>
+    <template x-if="cerrada"><div><h2>La Bitácora se cerró</h2>
+      <p>Ya puedes cerrar esta pestaña. Para volver a usarla, abre <b>Bitácora</b> desde tu Escritorio.</p></div></template>
+    <template x-if="!cerrada"><div><h2>Se perdió la conexión</h2>
+      <p>¿Se cerró la Bitácora? Ábrela desde tu Escritorio y se abrirá de nuevo.</p>
+      <button class="btn" style="margin-top:14px" @click="refrescar()"><span x-icon="'refresh-cw'"></span>Reintentar</button></div></template>
+  </div>
+</div>
+
+<!-- ═══════════ Barra lateral ═══════════ -->
+<aside class="sidebar" x-show="!cargando" x-cloak>
+  <div class="sb-head">
+    <a href="#/inicio" class="brand">
+      <div class="brand-mark"><svg class="mark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 12h4M10 12l7-6M10 12h7M10 12l7 6"/><circle cx="5" cy="12" r="2.2" fill="currentColor" stroke="none"/><circle cx="18.2" cy="5.4" r="1.9" fill="currentColor" stroke="none"/><circle cx="18.6" cy="12" r="1.9" fill="currentColor" stroke="none"/><circle cx="18.2" cy="18.6" r="1.9" fill="currentColor" stroke="none"/></svg></div>
+      <div><div class="brand-title">Bitácora Upgrade</div><div class="brand-sub">Dispersión de comisiones · Contraloría</div></div>
+    </a>
+  </div>
+  <nav class="nav">
+    <a href="#/inicio" :class="{active: ruta==='inicio'}"><span x-icon="'house'"></span><span class="nav-text">Inicio</span></a>
+    <a href="#/generar" :class="{active: ruta==='generar'}"><span x-icon="'play'"></span><span class="nav-text">Generar hoja</span>
+      <span class="nav-run spin" x-show="enCurso()" x-icon="'loader-circle'"></span></a>
+    <a href="#/historial" :class="{active: ruta==='historial'}"><span x-icon="'history'"></span><span class="nav-text">Historial</span></a>
+    <div class="nav-label">Tu espacio</div>
+    <a href="#/conexiones" :class="{active: ruta==='conexiones'}"><span x-icon="'plug-zap'"></span><span class="nav-text">Conexiones</span>
+      <span class="dot" :class="nivelConexiones()"></span></a>
+    <a href="#/ayuda" :class="{active: ruta==='ayuda'}"><span x-icon="'circle-help'"></span><span class="nav-text">Ayuda</span></a>
+    <a href="#/programa" :class="{active: ruta==='programa'}"><span x-icon="'settings'"></span><span class="nav-text">Programa</span>
+      <span class="dot warn" x-show="hayNovedades()" x-cloak title="Hay una versión nueva"></span></a>
+  </nav>
+  <div class="sb-foot">
+    <button class="sb-btn" @click="cambiarTema()"><span x-icon="iconoTema()"></span><span x-text="nombreTema()"></span></button>
+    <button class="sb-btn" @click="confirmarCierre=true"><span x-icon="'power'"></span>Cerrar Bitácora</button>
+    <div class="sb-ver" x-show="st && !String(st.version).startsWith('sin ')" x-text="st ? 'Versión ' + st.version : ''"></div>
+  </div>
+</aside>
+<div class="scrim" x-show="menu" @click="menu=false" x-cloak></div>
+
+<!-- ═══════════ Contenido ═══════════ -->
+<main class="main" x-show="!cargando" x-cloak>
+  <header class="topbar">
+    <button class="icon-btn menu-btn" @click="menu=!menu" aria-label="Menú"><span x-icon="'layout-grid'"></span></button>
+    <div class="crumbs" x-text="titulo()"></div>
+    <div class="topbar-right">
+      <span class="badge warn" x-show="st && st.modo_prueba" x-cloak title="Esta PC lee y publica en una COPIA del libro de Bere, nunca en el real">
+        <span x-icon="'flask-conical'"></span>MODO PRUEBA</span>
+      <button class="job-pill" x-show="enCurso()" @click="ir('generar')" x-cloak>
+        <span class="spin" x-icon="'loader-circle'"></span>
+        <span x-text="fase==='esperando_si' && tecnico ? 'Esperando tu confirmación' : verbo() + ' tu hoja · ' + progreso() + '%'"></span>
+        <span class="mono" x-text="transcurrido()"></span>
+      </button>
+    </div>
+  </header>
+
+  <div class="page">
+
+  <!-- ─────────── INICIO ─────────── -->
+  <template x-if="st && ruta==='inicio'">
+    <section class="stack">
+      <div class="note info" x-show="hayNovedades() && !enCurso()" x-cloak><span x-icon="'sparkles'"></span>
+        <div style="flex:1"><b>Hay una versión nueva del programa.</b>
+          <span class="muted sm" x-text="textoNovedades()"></span></div>
+        <button class="btn sm gold" @click="ir('programa'); actualizar()" :disabled="actualizando"><span x-icon="'refresh-cw'"></span>Actualizar ahora</button>
+      </div>
+      <div class="hero">
+        <div style="position:relative; z-index:1">
+          <div class="eyebrow" x-text="saludo()"></div>
+          <template x-if="enCurso()"><div>
+            <h1>Tu hoja se está generando</h1>
+            <p>Puedes seguir trabajando. Te avisamos aquí cuando esté lista.</p>
+            <button class="btn gold lg" @click="ir('generar')"><span x-icon="'timer'"></span>Ver el avance</button>
+          </div></template>
+          <template x-if="!enCurso() && problemas()"><div>
+            <h1>Hay algo por arreglar antes de empezar</h1>
+            <p>Conecta lo que falta, un paso a la vez. Cada botón abre una ventana para entrar con tu cuenta.</p>
+            <ol class="pasos-inicio">
+              <template x-for="c in pendientes()" :key="c.id"><li>
+                <b x-text="c.nombre"></b> <span class="muted sm" x-text="'· ' + c.para"></span>
+                <button class="btn sm gold" x-show="c.accion==='google'" @click="conectarGoogle()"><span x-icon="'cloud'"></span>Conectar Google</button>
+                <button class="btn sm gold" x-show="c.id==='crm'" @click="ir('conexiones'); abrirCrm(c)"><span x-icon="'user'"></span>Escribir usuario</button>
+                <button class="btn sm gold" x-show="c.accion==='login' && c.id!=='crm'" :disabled="entrando===c.id" @click="entrar(c.id)">
+                  <span x-icon="'log-in'"></span><span x-text="entrando===c.id ? 'Esperando…' : 'Entrar con Google'"></span></button>
+              </li></template>
+              <template x-if="st.faltan && st.faltan.length"><li><b>Configuración de esta computadora</b>
+                <span class="muted sm">· la deja lista Ayrton al instalar</span></li></template>
+            </ol>
+            <button class="btn lg" @click="ir('conexiones')"><span x-icon="'plug-zap'"></span>Ver todas las conexiones</button>
+          </div></template>
+          <template x-if="!enCurso() && !problemas() && actualiza()"><div>
+            <h1>La hoja de hoy ya está en el libro de Bere</h1>
+            <p>«<span x-text="st.libro_bere.nombre"></span>» ya existe. Si la generas otra vez, <b>solo se actualiza</b>
+              con lo nuevo del CRM: no se crea otra ni se borra nada de lo que Bere escribió.</p>
+            <div class="row">
+              <a class="btn gold lg" :href="st.libro_bere.url" target="_blank"><span x-icon="'external-link'"></span>Abrir la hoja de hoy</a>
+              <button class="btn light" @click="generar()"><span x-icon="'refresh-cw'"></span>Actualizar con lo nuevo</button>
+            </div>
+          </div></template>
+          <template x-if="!enCurso() && !problemas() && !actualiza() && hojaDeHoy()"><div>
+            <h1>Tu hoja de hoy ya está lista</h1>
+            <p>Revisa las etiquetas sugeridas, las observaciones del motor y las alertas de sistemas.</p>
+            <div class="row">
+              <a class="btn gold lg" :href="st.ultima.url" target="_blank"><span x-icon="'external-link'"></span>Abrir mi hoja</a>
+              <button class="btn light" @click="generar()"><span x-icon="'refresh-cw'"></span>Volver a generar</button>
+            </div>
+          </div></template>
+          <template x-if="!enCurso() && !problemas() && !actualiza() && !hojaDeHoy()"><div>
+            <h1>Genera la hoja de hoy</h1>
+            <p>Un clic: traemos lo nuevo del CRM, revisamos lote por lote y publicamos tu hoja en Google Sheets.</p>
+            <button class="btn gold lg" @click="generar()"><span x-icon="'play'"></span>Generar mi hoja del día</button>
+          </div></template>
+        </div>
+        <div class="hero-side">
+          <div class="hs-label">Última hoja</div>
+          <template x-if="st.ultima && st.ultima.cuando"><div>
+            <div class="hs-value" x-text="fecha(st.ultima.cuando)"></div>
+            <div class="hs-sub" x-text="st.ultima.mensaje"></div>
+            <a class="btn light sm" x-show="st.ultima.url" :href="st.ultima.url" target="_blank"><span x-icon="'external-link'"></span>Abrir</a>
+          </div></template>
+          <template x-if="!st.ultima || !st.ultima.cuando"><div>
+            <div class="hs-value">Ninguna todavía</div>
+            <div class="hs-sub">Cuando generes tu primera hoja aparecerá aquí.</div>
+          </div></template>
+        </div>
+      </div>
+
+      <template x-if="res && res.hay"><div class="stack">
+        <div class="row" style="justify-content:space-between">
+          <h2>Cómo quedó la última hoja</h2>
+          <span class="muted sm" x-text="'Generada ' + fecha(res.generado) + ' · pestaña de Bere: ' + res.hoja_bere"></span>
+        </div>
+        <div class="kpis">
+          <div class="kpi"><div class="kpi-top">Lotes revisados<span x-icon="'list-checks'"></span></div>
+            <div class="kpi-val" x-text="fmt(res.lotes)"></div><div class="kpi-sub">de tu bitácora</div></div>
+          <div class="kpi ok"><div class="kpi-top">Listos para dispersar<span x-icon="'circle-check'"></span></div>
+            <div class="kpi-val" x-text="fmt(res.dispersar)"></div><div class="kpi-sub">REVISADO SIN DISPERSAR</div></div>
+          <div class="kpi warn"><div class="kpi-top">Para revisar a mano<span x-icon="'file-search'"></span></div>
+            <div class="kpi-val" x-text="fmt(res.revisar)"></div><div class="kpi-sub" x-text="res.advertencia ? 'y ' + fmt(res.advertencia) + ' con VERIFICAR en la observación' : 'el motor no estuvo seguro'"></div></div>
+          <div class="kpi bad"><div class="kpi-top">Alertas de sistemas<span x-icon="'shield-alert'"></span></div>
+            <div class="kpi-val" x-text="fmt(res.alertas)"></div><div class="kpi-sub">errores del CRM / Neodata</div></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h3><span x-icon="'sliders-horizontal'"></span>Etiquetas sugeridas</h3>
+            <a class="btn sm" :href="res.sheet" target="_blank" x-show="res.sheet"><span x-icon="'external-link'"></span>Abrir la hoja</a></div>
+          <div class="bars">
+            <template x-for="[et, n] in Object.entries(res.etiquetas)" :key="et">
+              <div class="bar-row"><span x-text="et"></span><div class="bar"><span :style="'width:' + pct(n) + '%'"></span></div>
+                <span class="bar-n" x-text="n"></span></div>
+            </template>
+          </div>
+        </div>
+      </div></template>
+    </section>
+  </template>
+
+  <!-- ─────────── GENERAR ─────────── -->
+  <template x-if="st && ruta==='generar'">
+    <section class="stack">
+      <template x-if="fase==='libre' || (!enCurso() && !final)"><div class="card">
+        <div class="card-head"><h3><span x-icon="actualiza() ? 'refresh-cw' : 'play'"></span>
+          <span x-text="actualiza() ? 'Actualizar la hoja de hoy' : 'Generar la hoja del día'"></span></h3></div>
+        <div class="note info" style="margin-bottom:16px" x-show="actualiza()">
+          <span x-icon="'info'"></span>
+          <div>
+            <b>«<span x-text="st.libro_bere && st.libro_bere.nombre"></span>» ya existe en el libro de Bere.</b>
+            No se crea otra ni se borra: se actualiza con lo nuevo del CRM, lote por lote y sin mover filas.
+            <div class="cambia">
+              <div><div class="cambia-t"><span x-icon="'refresh-cw'"></span>Se actualiza</div>
+                <ul><li>ALERTA SISTEMAS y OBSERVACIONES MOTOR</li>
+                    <li>COMENTARIO, solo donde Bere no lo cambió</li></ul></div>
+              <div><div class="cambia-t"><span x-icon="'lock'"></span>No se toca</div>
+                <ul><li>OBSERVACIONES BERE y sus columnas de seguimiento</li>
+                    <li>Las etiquetas que cambió Bere (en turquesa)</li>
+                    <li>El orden de las filas y sus filtros</li></ul></div>
+            </div>
+          </div>
+        </div>
+        <p class="muted" style="margin-bottom:16px" x-show="!tecnico && !actualiza()">Un clic y listo: traemos lo nuevo del CRM, revisamos lote por lote y publicamos tu hoja. Puedes seguir trabajando mientras tanto.</p>
+        <p class="muted" style="margin-bottom:16px" x-show="tecnico">Primero revisamos tus conexiones y calculamos cuánto hay que descargar. <b>No se descarga nada</b> hasta que tú digas que sí.</p>
+        <div class="row">
+          <button class="btn gold lg" @click="generar()"><span x-icon="actualiza() ? 'refresh-cw' : 'play'"></span>
+            <span x-text="actualiza() ? 'Actualizar la hoja de hoy' : 'Generar mi hoja del día'"></span></button>
+          <a class="btn lg" x-show="actualiza()" :href="st.libro_bere && st.libro_bere.url" target="_blank">
+            <span x-icon="'external-link'"></span>Abrir la hoja</a>
+        </div>
+      </div></template>
+
+      <!-- Modo sencillo (el de Bere): pantalla completa, barra enorme, el lote en curso y algo que ver.
+           Basado en: % + tiempo restante para esperas largas (NN/g), barra que nunca retrocede y no se frena al
+           final, rayas que corren hacia atrás (se siente más rápida), mostrar el trabajo real y avisar al terminar. -->
+      <template x-if="!tecnico && (enCurso() || final)"><div class="viaje">
+
+        <template x-if="!final"><div class="stack">
+          <div class="viaje-head">
+            <div class="grow">
+              <div class="eyebrow-oro" x-text="verbo() + ' tu hoja · ' + hoyLargo()"></div>
+              <h1 class="viaje-h1" x-text="frase()"></h1>
+              <template x-for="m in [mensajeDivertido()]" :key="m"><p class="viaje-msg" x-text="m"></p></template>
+            </div>
+            <div class="viaje-pct"><span x-text="progreso()"></span><small>%</small></div>
+          </div>
+
+          <div class="mega" role="progressbar" aria-valuemin="0" aria-valuemax="100" :aria-valuenow="progreso()">
+            <div class="mega-fill" :style="'width:' + Math.max(progreso(), 3) + '%'"></div>
+          </div>
+
+          <div class="etapas">
+            <template x-for="(et, n) in etapas()" :key="et.nombre">
+              <div class="etapa" :class="et.estado">
+                <span class="etapa-n" x-icon="et.estado==='ok' ? 'check' : et.icono"></span>
+                <span class="etapa-t" x-text="et.nombre"></span>
+              </div>
+            </template>
+          </div>
+
+          <div class="viaje-grid">
+            <div class="tarjeta-viva">
+              <div class="tv-label"><span class="pulso"></span>Ahora mismo</div>
+              <template x-for="l in [loteActual || '…']" :key="l">
+                <div class="tv-lote" x-text="loteActual ? l : (fuenteActual() ? 'Preparando…' : 'Arrancando…')"></div>
+              </template>
+              <div class="tv-sub" x-text="detalleActual()"></div>
+              <div class="mini-bar" x-show="fuenteActual() && fuenteActual().total > 1">
+                <span :style="'width:' + avanceFuente() + '%'"></span></div>
+            </div>
+            <div class="cifras">
+              <div class="cifra"><div class="cifra-v" x-text="fmt(lotesHechos())"></div><div class="cifra-l">consultas hechas</div></div>
+              <div class="cifra"><div class="cifra-v mono" x-text="transcurrido()"></div><div class="cifra-l">llevamos</div></div>
+              <div class="cifra oro"><div class="cifra-v" x-text="restante()"></div><div class="cifra-l">faltan aprox.</div></div>
+            </div>
+            <div class="recientes">
+              <div class="tv-label">Ya quedaron</div>
+              <div class="chips">
+                <template x-for="r in recientes" :key="r.k">
+                  <span class="chip-lote"><span x-icon="'check'"></span><span x-text="r.lote"></span></span>
+                </template>
+                <span class="muted sm" x-show="!recientes.length">Aquí van apareciendo los lotes que ya quedaron ✨</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="note warn" x-show="estancado()" x-cloak><span x-icon="'timer'"></span>
+            <div><b>El CRM se está tardando en contestar.</b> No pasa nada: seguimos esperando, y si no contesta lo reintentamos solos.</div></div>
+          <div class="note warn" x-show="enEspera()" x-cloak><span x-icon="'timer'"></span>
+            <div><b x-text="enEspera() && enEspera().mensaje"></b> Retomamos donde se quedó.</div></div>
+          <div class="viaje-pie">
+            <span x-icon="'info'"></span>
+            <span>Puedes minimizar esto y seguir con tu día: <b>te avisamos cuando termine</b>. Déjala minimizada (no la cierres) y no cierres la tapa de la laptop; la pantalla sí se puede apagar.</span>
+          </div>
+        </div></template>
+
+        <template x-if="final && final.url"><div class="exito">
+          <div class="exito-ic"><span x-icon="'circle-check'"></span></div>
+          <h1 x-text="final.modo === 'actualizada' ? '¡Tu hoja quedó actualizada! 🎉' : '¡Tu hoja está lista! 🎉'"></h1>
+          <p class="muted" x-show="final.modo === 'actualizada'">Se actualizó la misma pestaña de hoy: lo que escribió Bere sigue intacto.</p>
+          <p x-text="'Revisamos ' + fmt(res && res.lotes || lotesHechos()) + ' lotes en ' + transcurrido() + '. Trae las etiquetas sugeridas, las observaciones y las alertas.'"></p>
+          <div class="exito-cifras" x-show="res && res.hay">
+            <div><b x-text="fmt(res && res.dispersar)"></b><span>listos para dispersar</span></div>
+            <div><b x-text="fmt(res && res.revisar)"></b><span>para revisar a mano</span></div>
+            <div x-show="res && res.advertencia"><b x-text="fmt(res && res.advertencia)"></b><span>con VERIFICAR en la observación</span></div>
+            <div><b x-text="fmt(res && res.alertas)"></b><span>alertas de sistemas</span></div>
+          </div>
+          <div class="row" style="justify-content:center">
+            <a class="btn gold lg" :href="final.url" target="_blank"><span x-icon="'external-link'"></span>Abrir mi hoja</a>
+            <button class="btn lg" @click="ir('inicio')"><span x-icon="'house'"></span>Ir al inicio</button>
+          </div>
+        </div></template>
+
+        <template x-if="final && !final.url"><div class="card magia">
+          <div class="magia-top">
+            <div class="magia-ic" :class="final.estado==='error' ? 'bad' : ''"><span x-icon="final.estado==='error' ? 'circle-x' : 'info'"></span></div>
+            <div class="grow">
+              <h2 x-text="final.estado==='error' ? 'No se pudo terminar' : 'Listo'"></h2>
+              <p x-text="final.mensaje"></p>
+              <p class="muted sm" style="margin-top:4px" x-show="final.estado==='error'" x-text="ayudaError()"></p>
+            </div>
+          </div>
+          <div class="row" style="margin-top:18px">
+            <button class="btn gold" @click="generar()"><span x-icon="'rotate-ccw'"></span>Intentar de nuevo</button>
+            <button class="btn ghost" @click="ir('ayuda')"><span x-icon="'circle-help'"></span>Ayuda</button>
+          </div>
+        </div></template>
+      </div></template>
+
+      <template x-if="tecnico && fase==='esperando_si' && plan"><div class="card">
+        <div class="card-head"><h3><span x-icon="'list-checks'"></span>Antes de descargar</h3>
+          <span class="badge info" x-text="fmt(plan.lotes) + ' lotes'"></span></div>
+        <div class="row" style="gap:28px; margin-bottom:6px">
+          <div><div class="big-num" x-text="'~' + fmt(plan.peticiones)"></div><div class="muted sm">peticiones al CRM</div></div>
+          <div><div class="big-num" x-text="plan.minutos >= 60 ? (plan.minutos/60).toFixed(1) + ' h' : plan.minutos + ' min'"></div><div class="muted sm">tiempo aproximado</div></div>
+        </div>
+        <table class="costo"><template x-for="p in plan.pasos" :key="p.titulo">
+          <tr><td x-text="p.titulo"></td><td x-text="p.costo || 'ya está al día'"></td></tr></template></table>
+        <div class="note info" style="margin:14px 0"><span x-icon="'info'"></span>
+          <span>Puedes seguir trabajando mientras tanto. Solo <b>no cierres la tapa de la laptop</b>.</span></div>
+        <div class="row">
+          <button class="btn gold lg" @click="decidir(true)"><span x-icon="'check'"></span>Sí, descargar</button>
+          <button class="btn" @click="decidir(false)">Ahora no</button>
+        </div>
+      </div></template>
+
+      <template x-if="tecnico && final"><div class="note" :class="final.estado==='error' ? 'bad' : (final.url ? 'ok' : 'info')">
+        <span x-icon="final.estado==='error' ? 'circle-x' : (final.url ? 'circle-check' : 'info')"></span>
+        <div class="grow">
+          <b x-text="final.estado==='error' ? 'No se pudo terminar' : final.mensaje"></b>
+          <div x-show="final.estado==='error'" x-text="final.mensaje"></div>
+          <div class="muted sm" x-show="final.estado==='error'" x-text="ayudaError()"></div>
+          <div class="row" style="margin-top:10px" x-show="final.url">
+            <a class="btn gold" :href="final.url" target="_blank"><span x-icon="'external-link'"></span>Abrir mi hoja</a>
+            <button class="btn" @click="ir('inicio')"><span x-icon="'house'"></span>Ver el resumen</button>
+          </div>
+          <div class="row" style="margin-top:10px" x-show="!final.url">
+            <button class="btn" @click="generar()"><span x-icon="'rotate-ccw'"></span>Intentar de nuevo</button>
+            <button class="btn ghost" x-show="final.estado==='error'" @click="ir('ayuda')"><span x-icon="'circle-help'"></span>Ayuda</button>
+          </div>
+        </div>
+      </div></template>
+
+      <template x-if="tecnico && (fase!=='libre' || final)"><div class="card">
+        <div class="card-head"><h3><span x-icon="'timer'"></span>Avance (detalle técnico)</h3>
+          <span class="badge neutral mono" x-show="inicioCorrida" x-text="transcurrido()"></span></div>
+        <ul class="steps">
+          <template x-for="[k, nombre, icono] in PASOS" :key="k">
+            <li class="step" :class="pasos[k].estado">
+              <div class="step-ic" :class="{spin: pasos[k].estado==='inicio'}"><span x-icon="iconoPaso(pasos[k].estado, icono)"></span></div>
+              <div class="grow">
+                <div class="step-t" x-text="nombre"></div>
+                <div class="step-m" x-text="pasos[k].mensaje"></div>
+                <template x-if="k==='descargar' && fuentes.length && fase!=='esperando_si'"><div class="fuentes">
+                  <template x-for="f in fuentes" :key="f.titulo">
+                    <div class="fuente" :class="f.estado">
+                      <span :class="{spin: f.estado==='inicio'}" x-icon="f.estado==='ok' ? 'check' : f.estado==='aviso' ? 'triangle-alert' : f.estado==='error' ? 'x' : f.estado==='inicio' ? 'loader-circle' : 'square'"></span>
+                      <div class="grow"><div x-text="f.titulo"></div>
+                        <div class="muted sm" x-show="f.mensaje && f.estado" x-text="f.mensaje"></div>
+                        <div class="fuente-linea" x-show="f.linea" x-text="f.linea"></div></div>
+                    </div>
+                  </template>
+                </div></template>
+              </div>
+            </li>
+          </template>
+        </ul>
+        <details style="margin-top:12px"><summary><span x-icon="'terminal'"></span>Ver el detalle técnico</summary>
+          <div class="log" x-text="log.join('\n')"></div></details>
+      </div></template>
+    </section>
+  </template>
+
+  <!-- ─────────── HISTORIAL ─────────── -->
+  <template x-if="st && ruta==='historial'">
+    <section class="stack">
+      <div class="card">
+        <div class="card-head"><h3><span x-icon="'history'"></span>Corridas anteriores</h3>
+          <button class="btn sm" @click="abrirCarpeta('corridas')"><span x-icon="'folder-open'"></span>Abrir carpeta</button></div>
+        <template x-if="!corridas.length"><div class="empty"><span x-icon="'history'"></span>Todavía no hay corridas.</div></template>
+        <template x-if="corridas.length"><div style="overflow-x:auto"><table class="tabla">
+          <thead><tr><th>Día</th><th>Resultado</th><th>Detalle</th><th class="right" x-show="tecnico">Peticiones</th><th></th></tr></thead>
+          <tbody><template x-for="c in corridas" :key="c.dia"><tr>
+            <td class="nowrap" x-text="fecha(c.dia)"></td>
+            <td><span class="badge" :class="{ok: c.estado==='ok', bad: c.estado==='error', neutral: c.estado==='cancelada', warn: c.estado==='en curso'}"
+                      x-text="{ok:'Publicada', error:'Con error', cancelada:'Sin descargar', 'en curso':'En curso'}[c.estado]"></span></td>
+            <td class="muted sm" x-text="c.revisar || c.mensaje"></td>
+            <td class="right mono" x-show="tecnico" x-text="c.peticiones ? '~' + fmt(c.peticiones) : ''"></td>
+            <td class="right"><a class="btn sm" x-show="c.url" :href="c.url" target="_blank"><span x-icon="'external-link'"></span>Abrir</a></td>
+          </tr></template></tbody>
+        </table></div></template>
+      </div>
+    </section>
+  </template>
+
+  <!-- ─────────── CONEXIONES ─────────── -->
+  <template x-if="st && ruta==='conexiones'">
+    <section class="stack">
+      <div class="card">
+        <div class="card-head"><h3><span x-icon="'plug-zap'"></span>Tus conexiones</h3>
+          <button class="btn sm" @click="refrescar()"><span x-icon="'refresh-cw'"></span>Revisar de nuevo</button></div>
+        <template x-for="c in st.conexiones" :key="c.id">
+          <div>
+            <div class="conn">
+              <div class="conn-ic" :class="c.nivel"><span x-icon="iconoConexion(c.id)"></span></div>
+              <div class="grow">
+                <div class="row" style="gap:8px"><b x-text="c.nombre"></b>
+                  <span class="badge" :class="c.nivel" x-text="c.texto"></span></div>
+                <div class="muted sm" x-text="c.para"></div>
+              </div>
+              <div class="row">
+                <button class="btn sm" x-show="c.accion==='google'" @click="conectarGoogle()"><span x-icon="'cloud'"></span><span x-text="c.nivel==='ok' ? 'Reconectar' : 'Conectar'"></span></button>
+                <button class="btn sm" :class="c.nivel==='ok' ? '' : 'gold'" x-show="c.accion==='login'" :disabled="entrando===c.id" @click="entrar(c.id)">
+                  <span x-icon="'log-in'"></span><span x-text="entrando===c.id ? 'Esperando…' : (c.nivel==='ok' ? 'Volver a entrar' : 'Entrar con Google')"></span></button>
+                <button class="btn sm" :class="c.nivel==='ok' ? '' : 'gold'" x-show="c.id==='crm'" @click="abrirCrm(c)"><span x-icon="'user'"></span>Usuario y contraseña</button>
+                <button class="btn sm" x-show="c.accion==='pegar' || c.accion==='login'" @click="abrirPegar(c.id)"><span x-icon="'key-round'"></span>Pegar sesión</button>
+              </div>
+            </div>
+            <div class="paste" x-show="c.id==='crm' && crm.abierto" x-cloak>
+              <b>Tu usuario del CRM</b> <span class="muted sm">(se guarda solo en esta computadora; con él la Bitácora entra sola cuando la sesión vence)</span>
+              <div class="row" style="margin-top:10px">
+                <input class="input grow" placeholder="usuario" autocomplete="off" x-model="crm.usuario">
+                <input class="input grow" type="password" :placeholder="c.usuario ? 'contraseña (vacía = la misma)' : 'contraseña'" autocomplete="new-password" x-model="crm.clave" @keydown.enter="guardarCrm()">
+                <button class="btn gold" :disabled="crm.guardando" @click="guardarCrm()"><span x-icon="'check'"></span>Guardar</button>
+              </div>
+            </div>
+            <div class="paste" x-show="pegar.id===c.id" x-cloak>
+              <b>Copia tu sesión de Chrome</b> <span class="muted sm">(dura un día; es como una contraseña: no se muestra ni se manda a nadie)</span>
+              <ol><template x-for="t in comoCopiar(c.id)"><li x-html="t"></li></template></ol>
+              <div class="row">
+                <input class="input grow" type="password" placeholder="pega aquí" autocomplete="off" x-model="pegar.valor" @keydown.enter="guardarSesion()">
+                <button class="btn gold" @click="guardarSesion()"><span x-icon="'check'"></span>Guardar</button>
+              </div>
+            </div>
+            <details x-show="tecnico && c.detalle.length" style="margin:-6px 0 8px 58px"><summary class="sm">detalle</summary>
+              <div class="muted sm" style="margin-top:6px"><template x-for="l in c.detalle"><div x-text="'· ' + l"></div></template></div></details>
+          </div>
+        </template>
+      </div>
+      <div class="note info"><span x-icon="'info'"></span>
+        <div>El <b>CRM</b> entra solo con tu usuario. La sesión de <b x-text="st.edo==='neo' ? 'Neodata' : 'GPH'"></b> solo hace falta para los
+          lotes con leyenda de <b>2ª/3ª mensualidad</b>: si no la pegas, la hoja se genera igual y esos lotes quedan para revisar en Neodata.</div></div>
+    </section>
+  </template>
+
+  <!-- ─────────── AYUDA ─────────── -->
+  <template x-if="st && ruta==='ayuda'">
+    <section class="stack">
+      <div class="grid2">
+        <div class="card">
+          <div class="card-head"><h3><span x-icon="'triangle-alert'"></span>¿Algo salió mal?</h3></div>
+          <p class="muted" style="margin-bottom:14px">Arma un archivo con lo que pasó hoy (sin contraseñas) para mandárselo a Ayrton.</p>
+          <button class="btn gold" @click="mandarError()"><span x-icon="'copy'"></span>Mandar error a Ayrton</button>
+          <div class="note ok" style="margin-top:14px" x-show="paquete && paquete.ok">
+            <span x-icon="'circle-check'"></span><div>Se guardó en tu Escritorio: <code x-text="paquete && paquete.archivo"></code>.
+            Mándalo por correo o chat.</div></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h3><span x-icon="'stethoscope'"></span>Revisión rápida</h3></div>
+          <template x-if="st.faltan.length"><div class="note bad"><span x-icon="'circle-x'"></span>
+            <div><b>Falta configurar esta computadora:</b><template x-for="f in st.faltan"><div class="sm" x-text="'· ' + f"></div></template></div></div></template>
+          <template x-if="!st.faltan.length"><div class="note ok"><span x-icon="'circle-check'"></span><div>La configuración está completa.</div></div></template>
+          <div class="row" style="margin-top:12px"><span class="muted sm">Conexiones:</span>
+            <template x-for="c in st.conexiones"><span class="badge" :class="c.nivel" x-text="c.nombre"></span></template></div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h3><span x-icon="'circle-help'"></span>Preguntas frecuentes</h3></div>
+        <div class="faq">
+          <details><summary>¿Cada cuánto genero la hoja?<span x-icon="'chevron-down'"></span></summary>
+            <p>Una vez al día, al empezar. Solo se descarga lo que cambió desde la última vez, así que es más rápido que la primera.</p></details>
+          <details><summary>¿Toca mi bitácora de siempre?<span x-icon="'chevron-down'"></span></summary>
+            <p>No. Tu bitácora solo se <b>lee</b>. La hoja nueva (<b>AUTO &lt;fecha&gt;</b>) se publica en otro libro, el de la Bitácora propuesta.</p></details>
+          <details><summary>¿Puedo seguir trabajando mientras se genera?<span x-icon="'chevron-down'"></span></summary>
+            <p>Sí. Usa el CRM y tu Chrome normalmente. Minimiza la Bitácora (te avisa al terminar) y no cierres la tapa de la laptop: la computadora no se dormirá mientras trabaja.</p></details>
+          <details><summary>Dice «Fuera de horario»<span x-icon="'chevron-down'"></span></summary>
+            <p>El CRM solo deja descargar el historial de 8:05 a 18:05. Vuelve a generar dentro de ese horario: lo ya descargado no se repite.</p></details>
+          <details><summary>¿Qué es «Pegar sesión»?<span x-icon="'chevron-down'"></span></summary>
+            <p>Es copiar tu entrada de Chrome a Neodata/GPH para que la Bitácora la use. Solo hace falta para los lotes con leyenda de 2ª/3ª mensualidad.</p></details>
+          <details><summary>¿Qué significan las etiquetas?<span x-icon="'chevron-down'"></span></summary>
+            <p>Son las mismas de tu bitácora. Cada encabezado de la hoja publicada tiene una nota que explica qué es esa columna; pasa el mouse sobre el encabezado.</p></details>
+        </div>
+      </div>
+    </section>
+  </template>
+
+  <!-- ─────────── PROGRAMA ─────────── -->
+  <template x-if="st && ruta==='programa'">
+    <section class="stack">
+      <div class="card">
+        <div class="card-head"><h3><span x-icon="'settings'"></span>Programa</h3></div>
+        <table class="tabla">
+          <tr><td class="muted">Bitácora</td><td class="mono" x-text="st.version"></td></tr>
+          <tr><td class="muted">Downloader</td><td class="mono" x-text="st.version_downloader"></td></tr>
+          <tr><td class="muted">Persona</td><td x-text="st.persona || '—'"></td></tr>
+          <tr><td class="muted">Estados de cuenta</td><td x-text="st.edo==='neo' ? 'Neodata' : 'GPH'"></td></tr>
+          <tr><td class="muted">Libro donde se publica</td><td><a class="link" x-show="st.sheet" :href="st.sheet" target="_blank">abrir</a></td></tr>
+        </table>
+      </div>
+      <div class="card">
+        <div class="card-head"><h3><span x-icon="'terminal'"></span>Detalles técnicos</h3>
+          <button class="btn sm" @click="cambiarTecnico()"><span x-icon="tecnico ? 'eye-off' : 'eye'"></span>
+            <span x-text="tecnico ? 'Ocultar' : 'Mostrar'"></span></button></div>
+        <p class="muted sm">Para Ayrton: muestra el costo en peticiones (y pregunta antes de descargar), el avance por fuente y la
+          bitácora de la terminal. La bitácora completa siempre se guarda en <code>salida\corridas\&lt;fecha&gt;\log.jsonl</code>.</p>
+        <button class="btn sm" style="margin-top:12px" @click="abrirCarpeta('corridas')"><span x-icon="'folder-open'"></span>Abrir carpeta de bitácoras</button>
+      </div>
+      <div class="card">
+        <div class="card-head"><h3><span x-icon="'refresh-cw'"></span>Actualizar</h3></div>
+        <p class="muted" style="margin-bottom:14px">Baja las correcciones que haya subido Ayrton. El programa revisa solo cada
+          30 minutos y te avisa en Inicio cuando hay algo nuevo.</p>
+        <div class="note warn" style="margin-bottom:14px" x-show="hayNovedades() && !actualizacion" x-cloak><span x-icon="'sparkles'"></span>
+          <div><b>Hay versión nueva:</b> <span x-text="textoNovedades()"></span>
+            <template x-for="[n, v] in Object.entries(st.novedades || {})"><template x-for="c in v.cambios">
+              <div class="sm" x-text="'· ' + c"></div></template></template></div></div>
+        <button class="btn gold" @click="actualizar()" :disabled="actualizando || enCurso()">
+          <span :class="{spin: actualizando}" x-icon="actualizando ? 'loader-circle' : 'refresh-cw'"></span>
+          <span x-text="actualizando ? 'Actualizando…' : 'Actualizar programa'"></span></button>
+        <template x-if="actualizacion"><div class="stack" style="gap:10px; margin-top:16px">
+          <template x-for="r in actualizacion.repos" :key="r.nombre">
+            <div class="note" :class="r.ok ? 'ok' : 'bad'"><span x-icon="r.ok ? 'circle-check' : 'circle-x'"></span>
+              <div><b x-text="r.nombre"></b> <span x-text="r.nuevo ? '— actualizado' : (r.ok ? '— ya estaba al día' : '— no se pudo')"></span>
+                <template x-for="c in (r.cambios || [])"><div class="sm" x-text="'· ' + c"></div></template>
+                <div class="sm mono" x-show="!r.ok" x-text="r.salida"></div></div></div>
+          </template>
+          <div class="note warn" x-show="actualizacion.dependencias"><span x-icon="'triangle-alert'"></span>
+            <div>Cambiaron las dependencias: corre <b>instalar.cmd</b> otra vez.</div></div>
+          <div class="note info" x-show="actualizacion.reiniciar"><span x-icon="'info'"></span>
+            <div><b>Cierra la Bitácora y vuelve a abrirla</b> para usar la versión nueva.</div></div>
+        </div></template>
+      </div>
+    </section>
+  </template>
+
+  </div>
+</main>
+
+<!-- confirmar cierre -->
+<div class="modal-bg" x-show="confirmarCierre" x-cloak @click.self="confirmarCierre=false">
+  <div class="modal">
+    <h3>¿Cerrar la Bitácora?</h3>
+    <p>Se apaga el programa. Para volver a usarlo, abre <b>Bitácora</b> desde tu Escritorio.</p>
+    <div class="row"><button class="btn gold" @click="cerrar()"><span x-icon="'power'"></span>Cerrar</button>
+      <button class="btn" @click="confirmarCierre=false">Cancelar</button></div>
+  </div>
+</div>
+
+<div class="toasts"><template x-for="t in toasts" :key="t.id">
+  <div class="toast" :class="{bad: t.malo}" x-text="t.texto"></div></template></div>
+</body>
+</html>

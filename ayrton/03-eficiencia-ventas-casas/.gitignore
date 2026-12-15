@@ -1,0 +1,20 @@
+# De cada PC: nunca al repo
+config.local.toml
+credenciales/
+*.json.token
+token*.json
+cliente_oauth*.json
+.env
+
+# Datos y resultados (traen nombres de personas y clientes)
+datos/
+salida/
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# De cada PC
+tools/python_base.txt

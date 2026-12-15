@@ -1,0 +1,533 @@
+<!--
+  Lógica de la página (Alpine.js), mismo patrón que la Bitácora Upgrade: x-data="rep", ruteo por #/hash, íconos con x-icon.
+  OJO (Apps Script): en este archivo nunca escribas dos diagonales seguidas ni diagonal-asterisco dentro del código,
+  ni los signos de scriptlet. Apps Script los toma como comentario y rompe la página (ver CLAUDE.md).
+-->
+<script>
+(function () {
+  'use strict';
+
+  var ICONOS = Object.assign({
+    mail: '<rect width="20" height="16" x="2" y="4" rx="2" /> <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" />',
+    send: '<path d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z" /> <path d="m21.854 2.147-10.94 10.939" />',
+    'log-out': '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" /> <path d="m16 17 5-5-5-5" /> <path d="M21 12H9" />',
+    pencil: '<path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z" /> <path d="m15 5 4 4" />'
+  }, window.GT_ICONS || {});
+  function svg(n) {
+    return '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
+      'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (ICONOS[n] || '') + '</svg>';
+  }
+
+  var PAGINAS = { inicio: 'Inicio', 'atrasos-casas': 'Atrasos de casas', bitacora: 'Bitácora',
+                  configuracion: 'Configuración' };
+  var DEPTOS = ['CONTRALORIA', 'JURIDICO', 'ADMINISTRACION', 'PROYECTOS'];
+  var MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre',
+               'noviembre', 'diciembre'];
+
+
+  function api(fn) {
+    var args = Array.prototype.slice.call(arguments, 1);
+    return new Promise(function (ok, mal) {
+      var r = google.script.run.withSuccessHandler(ok).withFailureHandler(function (e) {
+        mal(new Error((e && e.message) || String(e)));
+      });
+      r[fn].apply(r, args);
+    });
+  }
+
+  var ETAPAS = {
+    descargar: [{ nombre: 'Entrar al CRM', icono: 'key-round' }, { nombre: 'Traer el reporte del día', icono: 'cloud' },
+                { nombre: 'Guardar en Drive', icono: 'hard-drive' }],
+    generar: [{ nombre: 'Leer la semana', icono: 'calendar' }, { nombre: 'Historial de los lotes', icono: 'cloud' },
+              { nombre: 'Calcular atrasos', icono: 'sparkles' }, { nombre: 'Armar los Excel', icono: 'file-spreadsheet' },
+              { nombre: 'Llenar el Evaluador', icono: 'list-checks' }]
+  };
+  var FRASES = {
+    descargar: ['Entrando al CRM Casas', 'Trayendo el reporte de clientes en proceso', 'Guardando la descarga de hoy'],
+    generar: ['Leyendo las descargas de la semana', 'Revisando el historial de cada lote con atraso', 'Calculando los atrasos',
+              'Armando los Excel por departamento', 'Pasando los lotes al Evaluador']
+  };
+  var MENSAJES = [
+    'Consultando la información en el CRM 📡',
+    'Vamos a un ritmo cuidadoso para no saturar el sistema ✨',
+    'Puedes seguir con tus pendientes; aquí avanzamos ☕',
+    'Cada descarga diaria queda guardada en Drive, por si hay que rehacer una semana 🗂️',
+    'Una consulta cada 6 segundos, como dl: el CRM es de toda la oficina 🤝',
+    'Puedes minimizar esta ventana: el trabajo sigue en los servidores de Google 🔔'
+  ];
+  var MAXIMO = { v: 0 };
+
+  function sumarDias(iso, n) {
+    var p = iso.split('-'), d = new Date(Date.UTC(+p[0], +p[1] - 1, +p[2] + n));
+    return d.toISOString().slice(0, 10);
+  }
+
+  document.addEventListener('alpine:init', function () {
+    Alpine.directive('icon', function (el, o, h) {
+      var leer = h.evaluateLater(o.expression);
+      h.effect(function () { leer(function (n) { el.innerHTML = svg(n); }); });
+    });
+
+    Alpine.data('rep', function () {
+      return {
+        cargando: true, listo: false, errorInicio: '', menu: false, ruta: 'inicio',
+        tema: localStorage.getItem('rep-tema') || 'auto',
+        ini: { modulos: [], crm: {}, activadores: [], usuario: null, version: '' },
+        tlCache: {}, tlPend: {},
+        login: null, solicitudesAcceso: [], ultimaActividad: Date.now(), entrada: null,
+        at: null, semanaPedida: null, bitacora: null, deptos: DEPTOS,
+        ocupado: '', inicioOcupado: 0, transcurrido: '', reloj: null,
+        toasts: [], crmForm: { usuario: '', password: '' }, evaluadorUrl: '',
+        corrida: null, ahora: Date.now(), sondeo: null, tic: null,
+
+        init: function () {
+          var self = this;
+          this.aplicarTema();
+          window.addEventListener('hashchange', function () { self.leerRuta(); });
+          ['click', 'keydown', 'scroll'].forEach(function (ev) {
+            window.addEventListener(ev, function () { self.ultimaActividad = Date.now(); }, { passive: true, capture: true });
+          });
+          this.arrancar();
+        },
+
+        token: function () { return localStorage.getItem('rep-sesion') || ''; },
+        arrancar: function () {
+          var self = this, t = this.token();
+          if (!t) { this.mostrarLogin(''); return; }
+          this.empezarEntrada();
+          var minimo = new Promise(function (ok) { setTimeout(ok, 1250); });
+          api('apiInicio', t).then(function (r) { return minimo.then(function () { return r; }); }).then(function (r) {
+            self.ini = r; self.listo = true; self.cargando = false; self.login = null;
+            self.terminarEntrada();
+            self.vigilarSesion();
+            if (r.entorno === 'PRUEBAS') document.title = 'PRUEBAS · ' + document.title;
+            self.leerRuta();
+            self.cargarAtrasos();
+            self.buscarCorridaEnCurso();
+          }).catch(function (e) {
+            self.entrada = null;
+            if (/SIN_SESION/.test(e.message)) { localStorage.removeItem('rep-sesion'); self.mostrarLogin(''); return; }
+            if (/no tiene acceso/.test(e.message)) { localStorage.removeItem('rep-sesion'); self.mostrarLogin(''); return; }
+            self.errorInicio = e.message; self.cargando = false;
+          });
+        },
+
+        empezarEntrada: function () {
+          var self = this;
+          var pasos = ['Revisando las descargas del CRM…', 'Calculando los atrasos de la semana…',
+                       'Abriendo el seguimiento con las áreas…', 'Poniendo al día la bitácora…'];
+          this.cargando = false;
+          this.entrada = { paso: -1, mensaje: 'Preparando tu espacio de trabajo…', barra: false, saliendo: false, fade: false };
+          this.login = null;
+          setTimeout(function () { if (self.entrada) self.entrada.barra = true; }, 30);
+          pasos.forEach(function (m, i) {
+            setTimeout(function () {
+              var e = self.entrada;
+              if (!e || e.saliendo) return;
+              e.paso = i; e.fade = true;
+              setTimeout(function () { if (self.entrada) { self.entrada.mensaje = m; self.entrada.fade = false; } }, 150);
+            }, i * 250);
+          });
+        },
+        terminarEntrada: function () {
+          var self = this;
+          if (!this.entrada) return;
+          this.entrada.saliendo = true;
+          setTimeout(function () { self.entrada = null; }, 450);
+        },
+
+        mostrarLogin: function (aviso) {
+          var self = this;
+          this.cargando = false; this.listo = false;
+          this.login = { cargando: true, datos: null, entrando: false, error: '', aviso: aviso || '', motivo: '', enviando: false };
+          api('apiLoginEstado').then(function (d) { self.login.datos = d; self.login.cargando = false; })
+            .catch(function (e) { self.login.error = e.message; self.login.cargando = false; });
+        },
+        entrar: function () {
+          var self = this, l = this.login;
+          if (!l || l.entrando) return;
+          l.entrando = true; l.error = '';
+          api('apiEntrar').then(function (r) {
+            localStorage.setItem('rep-sesion', r.token);
+            self.cargando = true;
+            self.arrancar();
+          }).catch(function (e) { l.error = e.message; l.entrando = false; });
+        },
+        salir: function () {
+          var t = this.token();
+          localStorage.removeItem('rep-sesion');
+          api('apiSalir', t).catch(function () {});
+          this.limpiarVista();
+          this.mostrarLogin('Cerraste tu sesión.');
+        },
+        limpiarVista: function () {
+          this.listo = false; this.menu = false; this.errorInicio = '';
+          this.ini = { modulos: [], crm: {}, activadores: [], usuario: null, version: '' };
+          this.at = null; this.bitacora = null; this.corrida = null;
+          this.tlCache = {}; this.tlPend = {}; this.solicitudesAcceso = [];
+          if (location.hash && location.hash !== '#/inicio') location.hash = '#/inicio';
+        },
+        reintentar: function () { this.errorInicio = ''; this.cargando = true; this.arrancar(); },
+        solicitarAcceso: function () {
+          var self = this, l = this.login;
+          l.enviando = true; l.error = '';
+          api('apiSolicitarAcceso', l.motivo).then(function () {
+            l.enviando = false; l.motivo = '';
+            return api('apiLoginEstado').then(function (d) { l.datos = d; });
+          }).catch(function (e) { l.error = e.message; l.enviando = false; });
+        },
+        vigilarSesion: function () {
+          var self = this;
+          if (this.relojSesion) return;
+          this.relojSesion = setInterval(function () {
+            if (!self.listo) return;
+            var quieto = Date.now() - self.ultimaActividad;
+            if (quieto > 180 * 60000) { self.sesionVencida(); return; }
+            if (quieto > 10 * 60000) return;
+            api('apiSesionSigo', self.token()).then(function (r) { if (!r.ok) self.sesionVencida(); }).catch(function () {});
+          }, 10 * 60000);
+        },
+        sesionVencida: function () {
+          localStorage.removeItem('rep-sesion');
+          this.limpiarVista();
+          this.mostrarLogin('Tu sesión se cerró por inactividad. Vuelve a entrar.');
+        },
+        cargarSolicitudes: function () {
+          var self = this;
+          if (!this.esAdmin()) return;
+          api('apiSolicitudes').then(function (r) { self.solicitudesAcceso = r; }).catch(function () {});
+        },
+        resolverSolicitud: function (s, rol) {
+          var self = this;
+          if (!rol && !confirm('¿Rechazar la solicitud de ' + s.correo + '?')) return;
+          this.trabajar(rol ? 'Dando acceso' : 'Rechazando', api('apiResolverSolicitud', s.fila, rol)).then(function (r) {
+            self.aviso(r.rol ? r.correo + ' ya puede entrar como ' + r.rol + '.' : 'Solicitud rechazada.');
+            self.cargarSolicitudes();
+          }).catch(function (e) { self.aviso(e.message, true); });
+        },
+
+        buscarCorridaEnCurso: function () {
+          var self = this;
+          api('apiProgreso').then(function (p) {
+            if (p && !p.fin && Date.now() - p.pulso < 90000 && !self.corrida) self.empezarCorrida(p.accion, null, p);
+          }).catch(function () {});
+        },
+        empezarCorrida: function (accion, promesa, previo) {
+          var self = this;
+          MAXIMO.v = 0;
+          this.corrida = { accion: accion, inicio: previo ? previo.inicio : Date.now(), prog: previo || null,
+                           final: null, observando: !promesa };
+          this.ocupado = accion === 'descargar' ? 'Descargando del CRM' : 'Generando la semana';
+          this.ahora = Date.now();
+          clearInterval(this.tic); clearInterval(this.sondeo);
+          this.tic = setInterval(function () { self.ahora = Date.now(); }, 500);
+          this.sondeo = setInterval(function () { self.sondear(); }, 1500);
+          if (promesa) {
+            promesa.then(function (r) { self.terminarCorrida(true, '', r); })
+              .catch(function (e) { self.terminarCorrida(false, e.message, null); });
+          }
+        },
+        sondear: function () {
+          var self = this, c = this.corrida;
+          if (!c || c.final) return;
+          api('apiProgreso').then(function (p) {
+            if (!self.corrida || self.corrida.final || !p || p.inicio < c.inicio - 10000) return;
+            self.corrida.prog = p;
+            if (p.fin && c.observando) self.terminarCorrida(p.fin.ok, p.fin.mensaje, p.fin.resultado);
+          }).catch(function () {});
+        },
+        terminarCorrida: function (ok, mensaje, resultado) {
+          var c = this.corrida;
+          if (!c || c.final) return;
+          clearInterval(this.sondeo);
+          c.final = { ok: ok, mensaje: mensaje, resultado: resultado };
+          this.ocupado = '';
+          if (ok) { this.confeti(); this.cargarAtrasos(); }
+          var self = this;
+          setTimeout(function () { clearInterval(self.tic); }, 1000);
+        },
+        cerrarCorrida: function (destino) {
+          clearInterval(this.tic); clearInterval(this.sondeo);
+          this.corrida = null;
+          if (destino) this.ir(destino);
+        },
+        etapasCorrida: function () {
+          var c = this.corrida, p = c && c.prog;
+          if (p && p.etapas) return p.etapas;
+          return (ETAPAS[c.accion] || []).map(function (e, i) { return { nombre: e.nombre, icono: e.icono, estado: i === 0 ? 'va' : '' }; });
+        },
+        progreso: function () {
+          var c = this.corrida, v = 1;
+          if (!c) return 0;
+          if (c.final && c.final.ok) v = 100;
+          else if (c.prog && c.prog.etapas) {
+            var p = c.prog, total = 0, hecho = 0;
+            p.etapas.forEach(function (e) { total += e.peso || 1; });
+            p.etapas.forEach(function (e, i) {
+              var w = e.peso || 1;
+              if (e.estado === 'ok') hecho += w;
+              else if (i === p.etapa) {
+                var f = p.total > 0 ? Math.min(0.99, p.hechos / p.total)
+                  : Math.min(0.9, (this.ahora - p.inicioEtapa) / 1000 / Math.max(1, e.segundos || 8));
+                hecho += w * f;
+              }
+            }, this);
+            v = 2 + 97 * hecho / Math.max(1, total);
+          }
+          MAXIMO.v = Math.max(MAXIMO.v, Math.round(v));
+          return Math.min(MAXIMO.v, 100);
+        },
+        fraseCorrida: function () {
+          var c = this.corrida;
+          if (c.final) return c.final.ok ? 'Listo' : 'No se pudo terminar';
+          var i = c.prog ? Math.max(0, c.prog.etapa) : 0;
+          return (FRASES[c.accion] || [])[i] + '…';
+        },
+        mensajeCorrida: function () {
+          var p = this.corrida && this.corrida.prog, lista = MENSAJES.slice();
+          if (p && p.recientes && p.recientes.length) lista.splice(2, 0, p.recientes[0].nombre + ' listo ✅');
+          return lista[Math.floor(this.ahora / 9000) % lista.length];
+        },
+        actualCorrida: function () {
+          var p = this.corrida.prog;
+          return p && p.actual ? p.actual : (p ? 'Preparando…' : 'Arrancando…');
+        },
+        detalleCorrida: function () {
+          var p = this.corrida.prog;
+          if (!p) return 'Esperando al servidor de Google';
+          return (p.detalle || '') + (p.total > 1 ? ' · ' + Math.min(p.hechos, p.total) + ' de ' + p.total : '');
+        },
+        avanceEtapa: function () {
+          var p = this.corrida.prog;
+          return p && p.total ? Math.min(100, Math.round(100 * p.hechos / p.total)) : 0;
+        },
+        transcurridoCorrida: function () {
+          var c = this.corrida;
+          if (!c) return '';
+          var fin = c.final && c.prog && c.prog.fin ? c.prog.fin.cuando : this.ahora;
+          var s = Math.max(0, Math.round((fin - c.inicio) / 1000));
+          return Math.floor(s / 60) + ':' + ('0' + (s % 60)).slice(-2);
+        },
+        restanteCorrida: function () {
+          var c = this.corrida, p = c.prog;
+          if (!p || !p.etapas) return '…';
+          var s = 0, self = this;
+          p.etapas.forEach(function (e, i) {
+            if (e.estado === 'ok') return;
+            if (i === p.etapa) {
+              if (p.total > 0) s += (p.total - p.hechos) * (c.accion === 'generar' && i === 1 ? 6.5 : 8);
+              else s += Math.max(2, (e.segundos || 8) - (self.ahora - p.inicioEtapa) / 1000);
+            } else {
+              s += e.segundos || (c.accion === 'generar' && i === 3 ? 40 : 8);
+            }
+          });
+          return s < 60 ? '< 1 min' : '~' + Math.round(s / 60) + ' min';
+        },
+        estancado: function () {
+          var c = this.corrida;
+          return !!(c && !c.final && c.prog && this.ahora - c.prog.pulso > 45000);
+        },
+        confeti: function () {
+          var colores = ['#B4A169', '#CDBB86', '#06263A', '#2E7D4F', '#006699', '#E1D3A8'];
+          var capa = document.createElement('div');
+          capa.className = 'confeti';
+          for (var i = 0; i < 110; i++) {
+            var c = document.createElement('i');
+            c.style.left = Math.random() * 100 + 'vw';
+            c.style.background = colores[i % colores.length];
+            c.style.animationDelay = Math.random() * 0.6 + 's';
+            c.style.animationDuration = 2.2 + Math.random() * 1.6 + 's';
+            c.style.transform = 'rotate(' + Math.random() * 360 + 'deg)';
+            capa.appendChild(c);
+          }
+          document.body.appendChild(capa);
+          setTimeout(function () { capa.remove(); }, 4500);
+        },
+        hoyLargo: function () { return new Date().toLocaleDateString('es-MX', { weekday: 'long', day: 'numeric', month: 'long' }); },
+
+        leerRuta: function () {
+          var r = (location.hash || '').replace(/^#\/?/, '') || 'inicio';
+          this.ruta = PAGINAS[r] ? r : 'inicio';
+          this.menu = false;
+          if (this.ruta === 'bitacora') this.cargarBitacora();
+          if (this.ruta === 'configuracion') this.cargarSolicitudes();
+        },
+        ir: function (r) { location.hash = '#/' + r; },
+        titulo: function () { return PAGINAS[this.ruta] || ''; },
+        esAdmin: function () { return !!(this.ini.usuario && this.ini.usuario.rol === 'ADMIN'); },
+
+        aplicarTema: function () {
+          if (this.tema === 'auto') document.documentElement.removeAttribute('data-theme');
+          else document.documentElement.setAttribute('data-theme', this.tema);
+        },
+        cambiarTema: function () {
+          this.tema = { auto: 'light', light: 'dark', dark: 'auto' }[this.tema];
+          localStorage.setItem('rep-tema', this.tema); this.aplicarTema();
+        },
+        nombreTema: function () { return { auto: 'Tema: automático', light: 'Tema: claro', dark: 'Tema: oscuro' }[this.tema]; },
+        iconoTema: function () { return { auto: 'monitor', light: 'sun', dark: 'moon' }[this.tema]; },
+
+        saludo: function () {
+          var h = new Date().getHours();
+          return (h < 12 ? 'Buenos días' : h < 19 ? 'Buenas tardes' : 'Buenas noches') +
+            (this.ini.usuario && this.ini.usuario.nombre !== 'Administrador' ? ', ' + this.ini.usuario.nombre.split(' ')[0] : '');
+        },
+        aviso: function (texto, mal, accion) {
+          var self = this, id = Date.now() + Math.random();
+          this.toasts.push({ id: id, texto: texto, mal: !!mal, accion: accion || null });
+          setTimeout(function () { self.quitarAviso(id); }, mal ? 9000 : accion ? 7000 : 5000);
+        },
+        quitarAviso: function (id) { this.toasts = this.toasts.filter(function (t) { return t.id !== id; }); },
+        usarAviso: function (t) { this.quitarAviso(t.id); if (t.accion) t.accion.fn(); },
+
+        trabajar: function (etiqueta, promesa) {
+          var self = this;
+          this.ocupado = etiqueta; this.inicioOcupado = Date.now(); this.transcurrido = '0:00';
+          this.reloj = setInterval(function () {
+            var s = Math.floor((Date.now() - self.inicioOcupado) / 1000);
+            self.transcurrido = Math.floor(s / 60) + ':' + ('0' + (s % 60)).slice(-2);
+          }, 1000);
+          return promesa.finally(function () { clearInterval(self.reloj); self.ocupado = ''; });
+        },
+
+        cargarAtrasos: function () {
+          var self = this;
+          return api('apiAtrasosEstado', this.semanaPedida).then(function (r) { self.at = r; })
+            .catch(function (e) { self.aviso(e.message, true); });
+        },
+        moverSemana: function (n) { this.irSemana(sumarDias(this.at.semana.lunes, n)); },
+        irSemana: function (lunes) { this.semanaPedida = lunes; this.at = null; this.cargarAtrasos(); },
+        esSemanaActual: function () { return !this.at || this.at.semana.lunes >= sumarDias(this.at.hoy, -((new Date(this.at.hoy + 'T12:00:00').getDay() + 6) % 7)); },
+        rangoSemana: function () {
+          var a = this.at.semana.lunes, b = this.at.semana.viernes;
+          var ma = MESES[+a.slice(5, 7) - 1], mb = MESES[+b.slice(5, 7) - 1];
+          return 'Del ' + +a.slice(8) + (ma !== mb ? ' de ' + ma : '') + ' al ' + +b.slice(8) + ' de ' + mb + ' ' + b.slice(0, 4);
+        },
+        diasOk: function () { return this.at ? this.at.dias.filter(function (d) { return d.estado === 'ok'; }).length : 0; },
+        faltanDias: function () { return this.at ? this.at.dias.filter(function (d) { return d.estado === 'falta'; }).length : 0; },
+        hoyDescargado: function () {
+          var self = this;
+          return !!(this.at && this.at.dias.some(function (d) { return d.fecha === self.at.hoy && d.estado === 'ok'; }));
+        },
+        textoDia: function (d) {
+          if (d.estado === 'ok') return this.hora(d.info.descargado) + ' · ' + d.info.procesos + ' procesos';
+          return { falta: 'Sin descarga', hoy: 'Pendiente (8:00)', futuro: 'Todavía no' }[d.estado];
+        },
+        faltanResumen: function () {
+          var hoy = this.at.hoy;
+          return (this.at.resumen.faltan || []).filter(function (d) { return d < hoy; });
+        },
+        hayQueRevisar: function () {
+          var r = this.at.resumen;
+          return !!(this.faltanResumen().length || r.revisar.lotes.length ||
+            (r.rechazos && (r.rechazos.lotes.length || r.rechazos.sinHistorial.length)) ||
+            (r.deptos.JURIDICO.obra && r.deptos.JURIDICO.obra.length) || (r.excluidos && r.excluidos.length));
+        },
+        pieResumen: function () {
+          var r = this.at.resumen, hoy = this.at.hoy, h = r.historial || {};
+          var pendientes = this.at.dias.filter(function (d) { return d.fecha >= hoy && d.estado !== 'ok'; }).length;
+          var t = 'Generado ' + this.fechaHora(r.generado) + ' con ' + r.dias.length + ' de 5 días';
+          if (pendientes && r.dias.length < 5) t += ' (semana en curso: faltan ' + pendientes + ' por descargar)';
+          if (h.necesitan) t += ' · se revisó el historial de ' + h.necesitan + ' lote(s) con ' + h.pedidos + ' consulta(s) nuevas al CRM';
+          if (h.sinTiempo && h.sinTiempo.length) t += ' · sin tiempo para ' + h.sinTiempo.length;
+          return t + '.';
+        },
+        totalLotes: function () { var r = this.at.resumen; return DEPTOS.reduce(function (t, d) { return t + r.deptos[d].lotes; }, 0); },
+        totalMonto: function () { var r = this.at.resumen; return DEPTOS.reduce(function (t, d) { return t + r.deptos[d].total; }, 0); },
+
+        descargarHoy: function (forzar) {
+          this.empezarCorrida('descargar', api('apiAtrasosDescargarHoy', !!forzar));
+        },
+        generar: function () {
+          this.empezarCorrida('generar', api('apiAtrasosGenerar', this.at.semana.lunes));
+        },
+        excelesDiarios: function () {
+          var self = this;
+          this.trabajar('Armando los Excel diarios', api('apiAtrasosExcelesDiarios', this.at.semana.lunes)).then(function (r) {
+            self.aviso((r && r.resumen) || 'Listo.');
+          }).catch(function (e) { self.aviso(e.message, true); });
+        },
+
+        cargarBitacora: function () {
+          var self = this;
+          api('apiBitacora').then(function (r) { self.bitacora = r; }).catch(function (e) { self.aviso(e.message, true); });
+        },
+
+        nivelCrm: function () {
+          var c = this.ini.crm || {};
+          return c.rechazada ? 'bad' : c.configurada ? 'ok' : 'warn';
+        },
+        textoCrm: function () {
+          var c = this.ini.crm || {};
+          return c.rechazada ? 'Rechazada' : c.configurada ? 'Configurada' : 'Sin configurar';
+        },
+        guardarCrm: function () {
+          var self = this, f = this.crmForm;
+          this.trabajar('Guardando la cuenta', api('apiGuardarCredencialCrm', f.usuario, f.password)).then(function (c) {
+            self.ini.crm = c; self.crmForm = { usuario: '', password: '' };
+            self.aviso('Cuenta del CRM guardada. Pruébala con "Probar conexión".');
+          }).catch(function (e) { self.aviso(e.message, true); });
+        },
+        probarCrm: function () {
+          var self = this;
+          this.trabajar('Probando el CRM', api('apiProbarCrm')).then(function (r) {
+            self.ini.crm = r.crm; self.aviso('El CRM aceptó la cuenta.');
+          }).catch(function (e) { self.aviso(e.message, true); api('apiInicio').then(function (r) { self.ini = r; }); });
+        },
+        guardarEvaluador: function () {
+          var self = this;
+          this.trabajar('Revisando el Evaluador', api('apiGuardarEvaluador', this.evaluadorUrl)).then(function (e) {
+            self.ini.evaluador = e; self.evaluadorUrl = '';
+            self.aviso('Evaluador conectado: ' + e.nombre + ' · pestaña ' + e.pestana + '.');
+          }).catch(function (e) { self.aviso(e.message, true); });
+        },
+        reiniciarPruebas: function () {
+          var self = this;
+          if (!confirm('¿Borrar todas las semanas generadas en Pruebas? No toca el Real.')) return;
+          this.trabajar('Reiniciando pruebas', api('apiReiniciarPruebas')).then(function (r) {
+            self.aviso(r.resumen); self.cargarAtrasos();
+          }).catch(function (e) { self.aviso(e.message, true); });
+        },
+        instalarActivadores: function () {
+          var self = this;
+          this.trabajar('Instalando tareas', api('apiInstalarActivadores')).then(function (a) {
+            self.ini.activadores = a; self.aviso('Tareas automáticas instaladas.');
+          }).catch(function (e) { self.aviso(e.message, true); });
+        },
+
+        nombreRol: function () {
+          var r = this.ini.usuario && this.ini.usuario.rol;
+          return r === 'ADMIN' ? 'Administrador' : r === 'ANALISTA' ? 'Analista' : 'Consulta';
+        },
+        irSeguimiento: function () {
+          if (this.ini && this.ini.evaluador && this.ini.evaluador.url) window.open(this.ini.evaluador.url, '_blank');
+        },
+        hoyIso: function () {
+          var d = new Date();
+          return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
+        },
+        fechaEvento: function (s) {
+          s = String(s || '');
+          var d = s.slice(8, 10) + '/' + s.slice(5, 7) + '/' + s.slice(0, 4);
+          return s.length > 10 ? d + ' ' + s.slice(11, 16) : d;
+        },
+
+        dinero: function (n) {
+          return Number(n || 0).toLocaleString('es-MX', { style: 'currency', currency: 'MXN', minimumFractionDigits: 2 });
+        },
+        hora: function (iso) {
+          return iso ? new Date(iso).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' }) : '';
+        },
+        fechaHora: function (iso) {
+          if (!iso) return '';
+          var d = new Date(iso);
+          return d.toLocaleDateString('es-MX', { weekday: 'short', day: 'numeric', month: 'short' }) + ' · ' + this.hora(iso);
+        },
+        fechaCorta: function (iso) {
+          return new Date(iso + 'T12:00:00').toLocaleDateString('es-MX', { weekday: 'short', day: 'numeric', month: 'short' });
+        }
+      };
+    });
+  });
+})();
+</script>

@@ -1,0 +1,2 @@
+# Los .cmd necesitan CRLF en Windows (con LF, cmd puede fallar)
+*.cmd text eol=crlf
