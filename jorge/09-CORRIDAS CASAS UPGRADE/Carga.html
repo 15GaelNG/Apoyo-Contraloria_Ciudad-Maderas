@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <base target="_top">
+  <style>
+    body { font-family: Arial, sans-serif; font-size: 13px; color: #202124; margin: 0; padding: 16px 18px; }
+    .fila { display: flex; align-items: center; gap: 14px; }
+    .giro { width: 30px; height: 30px; border: 3px solid #d2e3fc; border-top-color: #1f3864; border-radius: 50%;
+      animation: giro .6s linear infinite; flex: none; }
+    @keyframes giro { to { transform: rotate(360deg); } }
+    .barra { height: 3px; background: #e8eaed; border-radius: 2px; overflow: hidden; margin-top: 16px; }
+    .barra div { width: 35%; height: 100%; background: #1f3864; animation: corre 1s ease-in-out infinite; }
+    @keyframes corre { from { margin-left: -35%; } to { margin-left: 100%; } }
+    .nota { color: #5f6368; font-size: 12px; margin-top: 4px; }
+    .caja { border-radius: 6px; padding: 10px 12px; white-space: pre-line; }
+    .ok { background: #d9ead3; } .aviso { background: #fff2cc; } .error { background: #f4cccc; }
+    button { margin-top: 12px; padding: 7px 18px; font-size: 13px; background: #1f3864; color: #fff; border: 0; border-radius: 4px; cursor: pointer; float: right; }
+    a { color: #1a73e8; font-weight: bold; }
+  </style>
+</head>
+<body>
+  <div id="cargando">
+    <div class="fila">
+      <div class="giro"></div>
+      <div><b id="mensaje"></b><div class="nota" id="tiempo">Un momento…</div></div>
+    </div>
+    <div class="barra"><div></div></div>
+  </div>
+  <div id="resultado" style="display:none"></div>
+
+  <script>
+    var ACCION = <?= accion ?>;
+    var ARGS = JSON.parse(<?= args ?>);
+    function el(id) { return document.getElementById(id); }
+    function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+    el('mensaje').textContent = <?= mensaje ?>;
+    var inicio = Date.now();
+    var reloj = setInterval(function () {
+      var s = Math.round((Date.now() - inicio) / 1000);
+      el('tiempo').textContent = s < 3 ? 'Un momento…' : s + ' s' + (s > 60 ? ' · puede tardar un poco más, no cierres esta ventana' : '');
+    }, 500);
+    function terminar(html) {
+      clearInterval(reloj);
+      el('cargando').style.display = 'none';
+      el('resultado').innerHTML = html + '<button onclick="google.script.host.close()">Cerrar</button>';
+      el('resultado').style.display = 'block';
+    }
+    var runner = google.script.run.withSuccessHandler(function (r) {
+      r = r || {};
+      terminar('<div class="caja ' + (r.tipo || 'ok') + '"><b>' + esc(r.titulo || 'Listo') + '</b>' +
+        (r.mensaje ? '\n' + esc(r.mensaje) : '') +
+        (r.url ? '\n\n<a href="' + esc(r.url) + '" target="_blank">' + esc(r.textoUrl || 'Abrir') + '</a>' : '') + '</div>');
+    }).withFailureHandler(function (e) {
+      terminar('<div class="caja error"><b>No se pudo terminar</b>\n' + esc(e && e.message ? e.message : e) + '</div>');
+    });
+    runner[ACCION].apply(runner, ARGS);
+  </script>
+</body>
+</html>

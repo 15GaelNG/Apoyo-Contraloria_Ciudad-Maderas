@@ -1,0 +1,473 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Validador de contratos de inversión</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="motor.js"></script>
+<script src="ine.js"></script>
+<script src="contrato.js"></script>
+<script src="ocr-ine.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script src="plantilla-simulador.js"></script>
+<script src="simulador.js"></script>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #ffffff; --ink: #1d2330; --muted: #5d6676; --line: #dfe3ea;
+    --accent: #1f5fbf; --ok: #1d7a46; --ok-bg: #e6f4ec; --warn: #9a6200; --warn-bg: #fff4dc;
+    --fail: #b3261e; --fail-bg: #fde8e6; --info: #3d5a80; --info-bg: #e8eef7;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #14171c; --card: #1d2128; --ink: #e8ebf0; --muted: #9aa3b2; --line: #30363f;
+      --accent: #6ea1ff; --ok: #5cc98b; --ok-bg: #173325; --warn: #f0b54a; --warn-bg: #3a2d12;
+      --fail: #ff8a80; --fail-bg: #3d1a18; --info: #9db8e0; --info-bg: #1d2736;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.45 "Segoe UI", system-ui, sans-serif; }
+  header { padding: 20px 24px 8px; }
+  header h1 { margin: 0; font-size: 20px; }
+  header p { margin: 4px 0 0; color: var(--muted); }
+  main { display: grid; grid-template-columns: minmax(340px, 440px) 1fr; gap: 16px; padding: 12px 24px 40px; align-items: start; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; padding: 12px 16px 40px; } header { padding: 16px 16px 4px; } }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; margin-bottom: 14px; }
+  .card h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 10px; }
+  label { display: block; font-size: 12px; color: var(--muted); margin: 8px 0 3px; }
+  input[type=text], input[type=number], input[type=date], select {
+    width: 100%; padding: 7px 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--ink); font: inherit;
+  }
+  input[type=file] { width: 100%; font-size: 12px; }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; }
+  .row3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0 10px; }
+  .yn { display: flex; justify-content: space-between; align-items: center; padding: 5px 0; border-bottom: 1px dashed var(--line); }
+  .yn:last-child { border-bottom: 0; }
+  .yn span { font-size: 13px; }
+  .yn select { width: 80px; padding: 3px 6px; }
+  .src { font-size: 11px; color: var(--muted); margin-top: 6px; }
+  .src.ok { color: var(--ok); } .src.err { color: var(--fail); }
+  .kv { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; font-size: 13px; }
+  .kv div:nth-child(odd) { color: var(--muted); }
+  .kv div:nth-child(even) { text-align: right; font-variant-numeric: tabular-nums; }
+  .dictamen { border-radius: 10px; padding: 14px 16px; margin-bottom: 14px; border: 1px solid; }
+  .dictamen h3 { margin: 0 0 4px; font-size: 18px; }
+  .dictamen.ok { background: var(--ok-bg); border-color: var(--ok); color: var(--ok); }
+  .dictamen.warn { background: var(--warn-bg); border-color: var(--warn); color: var(--warn); }
+  .dictamen.fail { background: var(--fail-bg); border-color: var(--fail); color: var(--fail); }
+  .dictamen .com { color: var(--ink); font-size: 13px; margin-top: 8px; background: var(--card); border-radius: 6px; padding: 8px 10px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; font-size: 12px; }
+  th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .pill { display: inline-block; min-width: 22px; text-align: center; border-radius: 10px; padding: 0 7px; font-weight: 700; font-size: 12px; }
+  .pill.ok { background: var(--ok-bg); color: var(--ok); } .pill.warn { background: var(--warn-bg); color: var(--warn); }
+  .pill.fail { background: var(--fail-bg); color: var(--fail); } .pill.info { background: var(--info-bg); color: var(--info); }
+  .area { font-size: 12px; color: var(--fail); font-weight: 600; }
+  .grp td { background: var(--bg); font-weight: 600; color: var(--muted); font-size: 12px; }
+  .btns { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+  button { font: inherit; padding: 8px 14px; border-radius: 6px; border: 1px solid var(--accent); background: var(--accent); color: #fff; cursor: pointer; }
+  button.sec { background: transparent; color: var(--accent); }
+  button:disabled { opacity: .5; cursor: default; }
+  .copy { cursor: pointer; border-bottom: 1px dotted var(--muted); }
+  .copy:hover { color: var(--accent); }
+  .scroll { max-height: 420px; overflow: auto; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  @media (max-width: 1200px) { .two { grid-template-columns: 1fr; } }
+  .empty { color: var(--muted); padding: 30px 0; text-align: center; }
+  .note { font-size: 12px; color: var(--muted); }
+  .toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: var(--ink); color: var(--bg); padding: 6px 14px; border-radius: 6px; font-size: 13px; opacity: 0; transition: opacity .2s; pointer-events: none; }
+  .toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Validador de contratos de inversión · Maderas Flex</h1>
+  <p>Carga el estado de cuenta y la tabla de categorías, captura los datos del contrato y de Flex, y el validador aplica las reglas y arma la corrida. Todo se procesa en esta computadora; nada se envía a internet.</p>
+</header>
+<main>
+  <section>
+    <div class="card">
+      <h2>1 · Archivos</h2>
+      <label>Datos del caso de Flex (.json del botón "Extraer caso Flex")</label>
+      <input type="file" id="fFlex" accept=".json">
+      <div class="src" id="sFlex">Sin cargar · llena casi todo el formulario</div>
+      <label>Estado de cuenta de Neodata (Excel de "Estado de cuenta web", opción 2) · opcional si cargaste el de Flex; da el detalle de mensualidades</label>
+      <input type="file" id="fNeo" accept=".xls,.html,.htm">
+      <div class="src" id="sNeo">Sin cargar</div>
+      <label>Tabla de categorías del mes (.xlsx)</label>
+      <input type="file" id="fCat" accept=".xlsx,.xlsm">
+      <div class="src" id="sCat">Sin cargar</div>
+    </div>
+
+    <div class="card">
+      <h2>2 · Caso (Maderas Flex)</h2>
+      <div class="row">
+        <div><label>Lote</label><input type="text" id="lote" placeholder="CMLJAL-ABDH-081"></div>
+        <div><label>Fecha de la corrida</label><input type="date" id="fecha"></div>
+      </div>
+      <div class="row">
+        <div><label>Tipo de lote</label>
+          <select id="tipo"><option value="habitacional">Habitacional (mín. $1,000)</option><option value="comercial">Comercial (mín. $5,000)</option></select></div>
+        <div><label>Nombre en Flex</label><input type="text" id="nombreFlex"></div>
+      </div>
+      <label>Adeudos en Flex (vacío = no viene dato; si no debe, poner 0)</label>
+      <div class="row">
+        <div><input type="text" id="predial" placeholder="Predial"></div>
+        <div><input type="text" id="mtto" placeholder="Mantenimiento"></div>
+      </div>
+      <label>Aportaciones que muestra Flex</label>
+      <div class="row3">
+        <div><input type="text" id="aTotal" placeholder="Monto total"></div>
+        <div><input type="text" id="aCap" placeholder="Capital"></div>
+        <div><input type="text" id="aInt" placeholder="Interés"></div>
+      </div>
+      <div style="margin-top:10px">
+        <div class="yn"><span>¿Es corrida nueva? (0 corridas)</span><select id="nueva"><option value="si">Sí</option><option value="no">No</option></select></div>
+        <div class="yn"><span>¿Cliente activo en inventario del CRM?</span><select id="activo"><option value="">—</option><option value="si">Sí</option><option value="no">No</option></select></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>3 · Documentos</h2>
+      <label>INE (PDF o imagen) · se lee con OCR en esta computadora</label>
+      <input type="file" id="fIne" accept=".pdf,image/*">
+      <div class="src" id="sIne">Sin cargar · llena CURP, fecha de nacimiento y nombre</div>
+      <div class="yn"><span>¿Hay INE (Flex o CRM)?</span><select id="ine"><option value="si">Sí</option><option value="no">No</option></select></div>
+      <div class="yn"><span>¿Hay contrato firmado?</span><select id="contrato"><option value="si">Sí</option><option value="no">No</option></select></div>
+      <div class="yn"><span>¿El contrato es de este lote?</span><select id="ctoLote"><option value="si">Sí</option><option value="no">No</option></select></div>
+      <div class="yn"><span>¿El contrato está completo?</span><select id="ctoCompleto"><option value="si">Sí</option><option value="no">No</option></select></div>
+      <label>Nombre en la INE</label><input type="text" id="nombreINE">
+      <div class="row">
+        <div><label>CURP (calcula la edad)</label><input type="text" id="curp" maxlength="18" style="text-transform:uppercase"></div>
+        <div><label>o fecha de nacimiento</label><input type="date" id="nac"></div>
+      </div>
+      <label>Contrato firmado (PDF) · se lee en esta computadora</label>
+      <input type="file" id="fCto" accept=".pdf">
+      <div class="src" id="sCto">Sin cargar · llena superficie, precio por m², precio total, MSI y plazo</div>
+      <label>Datos del contrato (cláusula Segunda)</label>
+      <div class="row">
+        <div><input type="text" id="sup" placeholder="Superficie m²"></div>
+        <div><input type="text" id="pm2" placeholder="Precio por m²"></div>
+      </div>
+      <div class="row3" style="margin-top:6px">
+        <div><input type="text" id="ptotal" placeholder="Precio total"></div>
+        <div><input type="text" id="msi" placeholder="MSI"></div>
+        <div><input type="text" id="plazo" placeholder="Plazo total"></div>
+      </div>
+      <div class="yn" id="confBox" hidden><span>Superficie, precio y MSI vienen del CRM. ¿Los confirmaste contra el contrato?</span><select id="ctoConf"><option value="no">No</option><option value="si">Sí</option></select></div>
+      <div class="btns">
+        <button class="sec" id="limpiar">Nuevo caso</button>
+      </div>
+    </div>
+  </section>
+
+  <section id="out">
+    <div class="card empty" id="vacio">Carga el .json de Flex o el estado de cuenta de Neodata para empezar.</div>
+    <div id="resultado" hidden>
+      <div class="dictamen" id="dict"></div>
+      <div class="card">
+        <h2>Validaciones</h2>
+        <table id="tChecks"></table>
+      </div>
+      <div class="two">
+        <div class="card">
+          <h2>Capturar en Flex › Generar corrida <span class="note">(clic para copiar)</span></h2>
+          <div class="kv" id="kCaptura"></div>
+        </div>
+        <div class="card">
+          <h2>Comparar contra lo que calcula Flex</h2>
+          <div class="kv" id="kComparar"></div>
+        </div>
+      </div>
+      <div class="card">
+        <h2>Corrida</h2>
+        <div class="scroll"><table id="tCorrida"></table></div>
+        <div class="btns">
+          <button id="simulador">Descargar simulador lleno</button>
+          <button class="sec" id="exportar">Descargar Excel del caso</button>
+          <button class="sec" id="copiarCom">Copiar comentario para el Excel de control</button>
+        </div>
+      </div>
+      <div class="card">
+        <h2>Datos leídos de Neodata</h2>
+        <div class="kv" id="kNeo"></div>
+      </div>
+    </div>
+  </section>
+</main>
+<div class="toast" id="toast"></div>
+
+<script>
+(function () {
+  const M = window.Motor;
+  const $ = (id) => document.getElementById(id);
+  let contratoLeido = null;
+  let neo = null, cat = null, catArchivo = null, ultimo = null, flexApi = null, neoArchivo = null, ineOcr = null;
+  const CAMPOS = ['lote','fecha','tipo','nombreFlex','predial','mtto','aTotal','aCap','aInt','nueva','activo','ine','contrato','ctoLote','ctoCompleto','nombreINE','curp','nac','sup','pm2','ptotal','msi','plazo','ctoConf'];
+
+  const hoyISO = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; };
+  $('fecha').value = hoyISO();
+
+  function toast(t) { const el = $('toast'); el.textContent = t; el.classList.add('show'); setTimeout(() => el.classList.remove('show'), 1400); }
+  function fmt(v, t) {
+    if (v == null || v === '' || (typeof v === 'number' && isNaN(v))) return '—';
+    if (t === 'money') return M.fmtMoney(v);
+    if (t === 'date') return M.fmtFecha(v);
+    if (t === 'num') return Number(v).toLocaleString('es-MX', { maximumFractionDigits: 4 });
+    return String(v);
+  }
+  function raw(v, t) {
+    if (v == null) return '';
+    if (t === 'date') return `${String(v.getDate()).padStart(2,'0')}/${String(v.getMonth()+1).padStart(2,'0')}/${v.getFullYear()}`;
+    if (t === 'money') return v.toFixed(2);
+    return String(v);
+  }
+  const fromISO = (s) => { if (!s) return null; const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+  const yn = (id) => $(id).value === 'si' ? true : $(id).value === 'no' ? false : null;
+
+  // Categorías recordadas (solo en este navegador)
+  try {
+    const c = JSON.parse(localStorage.getItem('validadorCI.cat') || 'null');
+    if (c && c.data) { cat = c.data; catArchivo = c.archivo; $('sCat').textContent = `Usando la última cargada: ${catArchivo}`; $('sCat').className = 'src ok'; }
+  } catch (e) {}
+
+  $('fNeo').addEventListener('change', async (ev) => {
+    const f = ev.target.files[0]; if (!f) return;
+    try {
+      const buf = await f.arrayBuffer();
+      const head = new TextDecoder('ascii').decode(buf.slice(0, 2000));
+      const cs = (/charset=([\w-]+)/i.exec(head) || [])[1] || 'utf-8';
+      neo = M.parseNeodata(new TextDecoder(cs).decode(buf)); neoArchivo = neo;
+      $('sNeo').textContent = `${neo.cliente} · ${neo.contrato} · ${neo.mensualidades.length} mensualidades leídas`;
+      $('sNeo').className = 'src ok';
+      if (!$('lote').value) $('lote').value = neo.contrato || '';
+      if (!$('nombreFlex').value) $('nombreFlex').value = '';
+      calcular();
+    } catch (e) { neo = null; $('sNeo').textContent = 'Error: ' + e.message; $('sNeo').className = 'src err'; }
+  });
+
+  $('fCat').addEventListener('change', async (ev) => {
+    const f = ev.target.files[0]; if (!f) return;
+    try {
+      const buf = await f.arrayBuffer();
+      const names = XLSX.read(buf, { bookSheets: true }).SheetNames;
+      const name = names.find((n) => /promedio/i.test(n));
+      if (!name) throw new Error('No hay hoja "Tablas promedio flex".');
+      const wb = XLSX.read(buf, { cellFormula: true, sheets: [name] });
+      cat = M.parseCategorias(wb.Sheets[name], XLSX); catArchivo = f.name;
+      $('sCat').textContent = `${f.name} · ` + cat.grupos.filter(g => g.tipo === 'habitacional').map(g => `${g.categoria}: ${M.fmtMoney(g.min)}`).join(' · ');
+      $('sCat').className = 'src ok';
+      try { localStorage.setItem('validadorCI.cat', JSON.stringify({ archivo: f.name, data: cat })); } catch (e) {}
+      calcular();
+    } catch (e) { cat = null; $('sCat').textContent = 'Error: ' + e.message; $('sCat').className = 'src err'; }
+  });
+
+  $('fFlex').addEventListener('change', async (ev) => {
+    const f = ev.target.files[0]; if (!f) return;
+    try {
+      const fx = M.parseFlex(JSON.parse(await f.text()));
+      flexApi = fx;
+      const put = (id, v) => { $(id).value = v == null ? '' : String(v); };
+      const sel = (id, b) => { if (b === true) $(id).value = 'si'; else if (b === false) $(id).value = 'no'; };
+      put('lote', fx.lote); put('nombreFlex', fx.cliente); $('tipo').value = fx.tipoLote;
+      put('predial', fx.adeudos.predial); put('mtto', fx.adeudos.mantenimiento);
+      put('aTotal', ''); put('aCap', fx.aport.capital); put('aInt', fx.aport.interes);
+      sel('nueva', fx.corridasPrevias === 0); sel('activo', fx.clienteEsTitular);
+      sel('ine', fx.tieneINE); sel('contrato', fx.tieneContrato); sel('ctoLote', fx.contratoDelLote);
+      // Los datos del contrato NO se toman del CRM (pueden estar desactualizados): se leen del PDF del contrato
+      if (!neoArchivo) {
+        neo = M.neoDesdeFlex(fx);
+        $('sNeo').textContent = neo ? 'Usando los totales de Neodata que consulta Flex (sin detalle de mensualidades)' : 'Flex no trajo datos de Neodata: carga el estado de cuenta';
+        $('sNeo').className = neo ? 'src ok' : 'src err';
+      }
+      const v = (x) => x == null ? 'vacío' : M.fmtMoney(x);
+      $('sFlex').innerHTML = `${esc(fx.folio)} · ${esc(fx.lote)} · ${esc(fx.cliente)} · etapa ${esc(fx.etapa)}<br>`
+        + `Moratorio aportado ${v(fx.aport.moratorio)} · bonificaciones ${v(fx.aport.bonificaciones)} · toma de agua ${v(fx.adeudos.agua)} · corridas previas: ${fx.corridasPrevias}<br>`
+        + `Sigue: carga la INE y el contrato (PDF) en «3 · Documentos».`;
+      $('sFlex').className = 'src ok';
+      calcular();
+    } catch (e) { flexApi = null; $('sFlex').textContent = 'Error: ' + e.message; $('sFlex').className = 'src err'; }
+  });
+
+  CAMPOS.forEach((id) => { $(id).addEventListener('input', calcular); $(id).addEventListener('change', calcular); });
+
+  $('fIne').addEventListener('change', async (ev) => {
+    const f = ev.target.files[0]; if (!f) return;
+    const st = $('sIne'); st.className = 'src';
+    $('fIne').disabled = true;
+    try {
+      const nombreFlex = $('nombreFlex').value.trim();
+      const r = await window.OcrINE.leerINE(f, { nombreFlex, avance: (t) => { st.textContent = t; } });
+      ineOcr = r;
+      const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      if (r.util) $('ine').value = 'si';
+      if (r.curp) { $('curp').value = r.curp; $('nac').value = ''; }
+      else if (r.fechaVerificada && r.fechaNacimiento) { $('curp').value = ''; $('nac').value = iso(r.fechaNacimiento); }
+      if (r.nombre && nombreFlex && !r.nombre.faltan.length) $('nombreINE').value = nombreFlex;
+      else if (r.nombreMrz) $('nombreINE').value = r.nombreMrz;
+      const partes = [];
+      partes.push(r.curp ? `CURP ${esc(r.curp)} ✓` : 'CURP no legible');
+      if (r.fechaNacimiento) partes.push(`nacimiento ${M.fmtFecha(r.fechaNacimiento)} (${esc(r.fuenteFecha)})`);
+      if (r.nombre) partes.push(`nombre: ${r.nombre.encontradas} de ${r.nombre.total} palabras de Flex encontradas`);
+      else if (r.nombreMrz) partes.push(`nombre (reverso): ${esc(r.nombreMrz)}`);
+      if (r.vigencia) partes.push(`vigencia ${r.vigencia.getFullYear()}`);
+      st.innerHTML = partes.join(' · ') + `<br>${r.lecturas} lectura(s), ${r.segundos} s` + (r.avisos.length ? `<br>⚠ ${esc(r.avisos.join(' '))}` : '');
+      st.className = r.util && !r.avisos.length ? 'src ok' : r.util ? 'src' : 'src err';
+      calcular();
+    } catch (e) { ineOcr = null; st.textContent = 'Error: ' + e.message; st.className = 'src err'; }
+    finally { $('fIne').disabled = false; }
+  });
+
+  $('fCto').addEventListener('change', async (ev) => {
+    const f = ev.target.files[0]; if (!f) return;
+    const st = $('sCto'); st.className = 'src';
+    $('fCto').disabled = true;
+    try {
+      const r = await window.OcrINE.leerContrato(f, { lote: $('lote').value.trim(), cliente: $('nombreFlex').value.trim(), avance: (t) => { st.textContent = t; } });
+      contratoLeido = r;
+      const put = (id, v) => { if (v != null) $(id).value = String(v); };
+      put('sup', r.superficie); put('pm2', r.precioM2); put('ptotal', r.precioTotal); put('msi', r.msi); put('plazo', r.plazo);
+      $('contrato').value = 'si';
+      if (r.esDelLote === true) $('ctoLote').value = 'si'; else if (r.esDelLote === false) $('ctoLote').value = 'no';
+      const malos = r.checks.filter((c) => !c.ok).map((c) => `${c.nombre}: ${c.detalle}`);
+      st.innerHTML = `${r.verificado ? '✓ Cifras comprobadas' : '⚠ Revisar contra el PDF'} · ${esc(r.fuente)}, ${r.paginas} página(s), ${r.segundos} s<br>`
+        + `${r.superficie ?? '—'} m² × ${M.fmtMoney(r.precioM2)} = ${M.fmtMoney(r.precioTotal)} · ${r.plazo ?? '—'} mensualidades, ${r.msi ?? '—'} MSI`
+        + (r.loteNumero != null ? ` · lote ${r.loteNumero}${r.cluster ? ' ' + esc(r.cluster) : ''}` : '') + (r.comprador ? ` · ${esc(r.comprador)}` : '')
+        + (malos.length || r.avisos.length ? `<br>⚠ ${esc([...malos, ...r.avisos].join(' · '))}` : '');
+      st.className = r.verificado ? 'src ok' : 'src err';
+      calcular();
+    } catch (e) { contratoLeido = null; st.textContent = 'Error: ' + e.message; st.className = 'src err'; }
+    finally { $('fCto').disabled = false; }
+  });
+
+  $('limpiar').addEventListener('click', () => {
+    contratoLeido = null; $('fCto').value = ''; $('sCto').textContent = 'Sin cargar · llena superficie, precio por m², precio total, MSI y plazo'; $('sCto').className = 'src';
+    ineOcr = null; $('fIne').value = ''; $('sIne').textContent = 'Sin cargar · llena CURP, fecha de nacimiento y nombre'; $('sIne').className = 'src';
+    CAMPOS.forEach((id) => { const el = $(id); if (el.tagName === 'SELECT') el.selectedIndex = id === 'activo' ? 0 : 0; else el.value = ''; });
+    $('fecha').value = hoyISO(); $('fNeo').value = ''; $('fFlex').value = ''; neo = null; neoArchivo = null; flexApi = null;
+    $('confBox').hidden = true;
+    $('sFlex').textContent = 'Sin cargar · llena casi todo el formulario'; $('sFlex').className = 'src';
+    $('sNeo').textContent = 'Sin cargar'; $('sNeo').className = 'src';
+    calcular();
+  });
+
+  function calcular() {
+    if (!neo) { $('vacio').hidden = false; $('resultado').hidden = true; return; }
+    $('vacio').hidden = true; $('resultado').hidden = false;
+    const blankOrNull = (id) => $(id).value.trim() === '' ? null : $(id).value;
+    const r = M.evaluar({
+      neo, cat, catArchivo,
+      fechaCorrida: fromISO($('fecha').value) || new Date(),
+      lote: $('lote').value, tipoLote: $('tipo').value,
+      corridaNueva: yn('nueva'), tieneINE: yn('ine'), tieneContrato: yn('contrato'),
+      contratoLoteCorrecto: yn('ctoLote'), contratoCompleto: yn('ctoCompleto'),
+      nombreINE: $('nombreINE').value, nombreFlex: $('nombreFlex').value,
+      contrato: { superficie: $('sup').value, precioM2: $('pm2').value, precioTotal: $('ptotal').value, msi: $('msi').value, plazo: $('plazo').value },
+      flex: { total: $('aTotal').value, capital: $('aCap').value, interes: $('aInt').value },
+      adeudos: { predial: blankOrNull('predial'), mantenimiento: blankOrNull('mtto') },
+      clienteActivo: $('activo').value || null,
+      curp: $('curp').value.trim(), fechaNacimiento: fromISO($('nac').value),
+      flexApi, ineOcr, contratoLeido, contratoPrecargado: false, contratoConfirmado: true,
+    });
+    ultimo = r;
+    pintar(r);
+  }
+
+  function pintar(r) {
+    const d = r.dictamen;
+    const icon = { ok: '✓', warn: '!', fail: '✕', info: 'i' };
+    $('dict').className = 'dictamen ' + d.estado;
+    $('dict').innerHTML = `<h3>${icon[d.estado]} ${d.titulo}</h3>` +
+      (d.areas.length ? `<div>Regresar a: <b>${d.areas.join(', ')}</b></div>` : '') +
+      `<div class="com">${esc(d.comentario)}</div>`;
+
+    let h = '<tr><th></th><th>Validación</th><th>Detalle</th></tr>', g = null;
+    for (const c of r.checks) {
+      if (c.grupo !== g) { g = c.grupo; h += `<tr class="grp"><td colspan="3">${esc(g)}</td></tr>`; }
+      h += `<tr><td><span class="pill ${c.estado}">${icon[c.estado]}</span></td><td>${esc(c.nombre)}</td><td>${esc(c.detalle)}${c.area ? `<div class="area">→ ${esc(c.area)}</div>` : ''}</td></tr>`;
+    }
+    $('tChecks').innerHTML = h;
+
+    const kv = (arr) => arr.map(([k, v, t]) => `<div>${esc(k)}</div><div><span class="copy" data-v="${esc(raw(v, t))}">${esc(fmt(v, t))}</span></div>`).join('');
+    $('kCaptura').innerHTML = kv(r.captura);
+    $('kComparar').innerHTML = kv(r.comparar);
+
+    if (r.corrida) {
+      $('tCorrida').innerHTML = '<tr><th>#</th><th>Fecha</th><th class="num">Saldo inicial</th><th class="num">Pago</th><th class="num">Saldo final</th></tr>' +
+        r.corrida.map((x) => `<tr><td>${x.n}</td><td>${M.fmtFecha(x.fecha)}</td><td class="num">${M.fmtMoney(x.saldoInicial)}</td><td class="num">${M.fmtMoney(x.pago)}</td><td class="num">${M.fmtMoney(x.saldoFinal)}</td></tr>`).join('');
+    } else {
+      $('tCorrida').innerHTML = '<tr><td class="empty">La corrida aparece cuando los datos están completos y no hay rechazo que la impida.</td></tr>';
+    }
+    $('exportar').disabled = false;
+
+    const R = neo.resumen;
+    $('kNeo').innerHTML = kv([
+      ['Cliente', neo.cliente], ['Contrato', neo.contrato], ['Total del crédito', R.totalCredito, 'money'],
+      ['Capital pagado', R.capitalPagado, 'money'], ['Interés pagado', R.interesPagado, 'money'],
+      ['Total cuentas de orden (bonificación)', R.cuentasOrden, 'money'], ['Fecha de saldo', R.fechaSaldo, 'date'],
+      ['Planes', neo.planes.map((p) => `${p.plan}: ${p.n}${p.conInteres ? '' : ' MSI'}`).join(' · ')],
+      ['Mensualidades pagadas', neo.mensualidadesPagadas], ['Última mensualidad pagada', neo.ultimaPagada, 'date'],
+      ['Primera mensualidad del contrato', neo.primeraMensualidad, 'date'],
+    ]);
+  }
+
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+
+  document.addEventListener('click', (ev) => {
+    const el = ev.target.closest('.copy'); if (!el) return;
+    navigator.clipboard.writeText(el.dataset.v).then(() => toast('Copiado: ' + el.dataset.v), () => {});
+  });
+  $('copiarCom').addEventListener('click', () => {
+    if (!ultimo) return;
+    navigator.clipboard.writeText(ultimo.dictamen.comentario).then(() => toast('Comentario copiado'), () => {});
+  });
+
+  $('exportar').addEventListener('click', () => {
+    if (!ultimo) return;
+    const r = ultimo, wb = XLSX.utils.book_new();
+    const dict = [['Lote', $('lote').value], ['Cliente', neo.cliente], ['Fecha de corrida', $('fecha').value], ['Dictamen', r.dictamen.titulo], ['Comentario', r.dictamen.comentario], [],
+      ['Estado', 'Grupo', 'Validación', 'Detalle', 'Área']].concat(r.checks.map((c) => [c.estado.toUpperCase(), c.grupo, c.nombre, c.detalle, c.area || '']));
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(dict), 'Dictamen');
+    const cap = [['Capturar en Flex', 'Valor']].concat(r.captura.map(([k, v, t]) => [k, t === 'date' ? v : v]), [[], ['Comparar', 'Valor']], r.comparar.map(([k, v]) => [k, v]));
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(cap, { cellDates: true }), 'Datos');
+    if (r.corrida) {
+      const ws = XLSX.utils.aoa_to_sheet([['#', 'Fecha', 'Saldo inicial', 'Pago', 'Saldo final']].concat(r.corrida.map((x) => [x.n, x.fecha, x.saldoInicial, x.pago, x.saldoFinal])), { cellDates: true });
+      XLSX.utils.book_append_sheet(wb, ws, 'Corrida');
+    }
+    XLSX.writeFile(wb, `Validacion_${($('lote').value || 'caso').replace(/[^\w-]/g, '_')}_${$('fecha').value}.xlsx`);
+  });
+
+  $('simulador').addEventListener('click', async () => {
+    if (!ultimo) return;
+    const r = ultimo, res = r.res, R = neo.resumen, fx = flexApi;
+    const n = (id) => { const v = M.num($(id).value); return v == null || isNaN(v) ? null : v; };
+    const lote = $('lote').value.trim().toUpperCase();
+    const nac = fromISO($('nac').value) || M.fechaDeCurp($('curp').value.trim().toUpperCase());
+    const btn = $('simulador'); btn.disabled = true;
+    try {
+      const blob = await window.Simulador.generar({
+        lote, proyecto: res.proyecto, activo: yn('activo'),
+        precioMinGrupo: res.grupo ? res.grupo.min : null, categoria: res.grupo ? res.grupo.categoria : null,
+        mantenimiento: n('mtto'), predial: n('predial'),
+        precioM2: n('pm2'), superficie: n('sup'), precioTotal: n('ptotal'), msi: n('msi'), plazoContrato: n('plazo'),
+        capital: R.capitalPagado, interes: R.interesPagado, bonificacion: R.cuentasOrden, condona: res.condona,
+        mensPagadas: neo.mensualidadesPagadas, ultimaPagada: neo.ultimaPagada,
+        nacimiento: nac, edad: res.edad, primera: res.primera, plazo: res.plazo, plazoMax: res.plazoMax,
+        inventario: fx ? { condominio: fx.condominio, idLote: fx.idLote, precioLista: n('pm2'), total: n('ptotal'), estatus: fx.statusLote, cliente: fx.cliente } : {},
+      });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `SIMULADOR CORRIDAS FLEX ${(lote || 'CASO').replace(/[^\w-]/g, '_')}.xlsx`;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      toast('Simulador descargado');
+    } catch (e) { alert('No se pudo generar el simulador: ' + e.message); }
+    finally { btn.disabled = false; }
+  });
+
+  calcular();
+})();
+</script>
+</body>
+</html>
