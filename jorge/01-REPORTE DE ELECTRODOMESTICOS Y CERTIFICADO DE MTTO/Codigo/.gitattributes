@@ -1,0 +1,4 @@
+# Estas copias de la macro estan en UTF-8 a proposito: aplicar_arreglo.ps1 y prueba_respaldo.ps1 las leen asi.
+# La version para importar en Excel ("1 modPreparar para importar en Excel.bas") sigue en ANSI como el resto.
+modPreparar.bas -working-tree-encoding
+modPreparar_antes_*.bas -working-tree-encoding

@@ -1,0 +1,63 @@
+﻿' Guarda una copia antes de cambiar nada. Si no se puede en la carpeta Respaldos junto al
+' archivo (ruta muy larga, archivo abierto desde OneDrive/Drive/correo, sin permisos), prueba
+' un nombre corto y despues la carpeta Documentos. Nunca detiene la macro por si sola.
+Private Function GuardarRespaldo() As Boolean
+    If Len(ThisWorkbook.Path) = 0 Then Err.Raise vbObjectError + 4, , "Guarda el archivo antes de ejecutar la macro."
+    Dim marca As String: marca = Format$(Now, "yyyymmdd_hhnnss")
+    Dim base As String, ext As String, p As Long
+    base = ThisWorkbook.Name
+    p = InStrRev(base, ".")
+    If p > 1 Then ext = Mid$(base, p): base = Left$(base, p - 1) Else ext = ".xlsm"
+    Dim junto As String, docs As String, motivo As String, ruta As String
+    If LCase$(Left$(ThisWorkbook.Path, 4)) <> "http" Then junto = ThisWorkbook.Path & "\Respaldos"
+    On Error Resume Next
+    docs = CreateObject("WScript.Shell").SpecialFolders("MyDocuments")
+    On Error GoTo 0
+    If Len(docs) > 0 Then docs = docs & "\Respaldos macro electrodomesticos"
+
+    If Len(junto) > 0 Then
+        ruta = junto & "\" & base & " respaldo " & marca & ext
+        If CopiaRespaldo(ruta, motivo) Then GuardarRespaldo = True: Exit Function
+        ruta = junto & "\Respaldo " & marca & ext
+        If CopiaRespaldo(ruta, motivo) Then
+            mAvisoRespaldo = "Respaldo guardado con nombre corto: " & ruta
+            GuardarRespaldo = True: Exit Function
+        End If
+    Else
+        motivo = "el archivo esta abierto desde internet (OneDrive/SharePoint)"
+    End If
+    If Len(docs) > 0 Then
+        Dim primero As String: primero = motivo
+        ruta = docs & "\Respaldo " & marca & ext
+        If CopiaRespaldo(ruta, motivo) Then
+            mAvisoRespaldo = "Aviso: el respaldo no se pudo guardar junto al archivo (" & primero & "). Se guardo en: " & ruta
+            GuardarRespaldo = True: Exit Function
+        End If
+    End If
+    mAvisoRespaldo = "Aviso: no se pudo guardar el respaldo (" & motivo & "). Carpeta del archivo: " & ThisWorkbook.Path
+End Function
+
+Private Function CopiaRespaldo(ByVal ruta As String, ByRef motivo As String) As Boolean
+    Dim carpeta As String: carpeta = Left$(ruta, InStrRev(ruta, "\") - 1)
+    If Len(ruta) > 218 Then
+        motivo = "la ruta es demasiado larga (" & Len(ruta) & " caracteres; Excel acepta 218)"
+        Exit Function
+    End If
+    On Error Resume Next
+    If Len(Dir$(carpeta, vbDirectory)) = 0 Then MkDir carpeta
+    If Err.Number <> 0 Then
+        motivo = "no se pudo crear la carpeta " & carpeta & ": " & Err.Description
+        Err.Clear
+        On Error GoTo 0
+        Exit Function
+    End If
+    ThisWorkbook.SaveCopyAs ruta
+    If Err.Number <> 0 Then
+        motivo = "Excel no permitio guardar la copia en " & carpeta & " (" & Err.Description & ")"
+        Err.Clear
+        On Error GoTo 0
+        Exit Function
+    End If
+    On Error GoTo 0
+    CopiaRespaldo = True
+End Function

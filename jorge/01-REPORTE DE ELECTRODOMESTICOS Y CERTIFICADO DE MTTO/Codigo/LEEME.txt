@@ -1,0 +1,32 @@
+﻿CODIGO DEL ARREGLO DEL RESPALDO (error "SaveCopyAs") - 11/12/2026
+
+Que es cada archivo:
+
+1 modPreparar para importar en Excel.bas
+   La macro completa ya corregida. Es la que hay que poner en cualquier archivo que tenga el error:
+   Alt+F11 > clic derecho en modPreparar > Quitar modPreparar (No exportar) > Archivo > Importar archivo > elegir este .bas > Guardar.
+
+2 Solo las funciones del respaldo.txt
+   Solo la parte que cambio (GuardarRespaldo y CopiaRespaldo), para leerla rapido.
+   Si no puede guardar el respaldo en "Respaldos" con el nombre largo, prueba con nombre corto
+   ("Respaldo fecha.xlsm") y despues en Documentos\Respaldos macro electrodomesticos.
+   Si nada funciona, avisa y pregunta si continuar sin respaldo (la macro nunca guarda el archivo).
+
+modPreparar.bas
+   La misma macro completa, en UTF-8 (es la que usan los scripts).
+
+patch_respaldo.py
+   Script que hizo el cambio sobre la version anterior de la macro (referencia, no se vuelve a correr).
+
+aplicar_arreglo.ps1
+   Script que puse en el archivo de tu companera. Respalda el archivo, revisa que la macro sea una version conocida
+   (modPreparar_antes_respaldo.bas / modPreparar_antes_crm.bas) y solo entonces la reemplaza y guarda.
+   Uso (con el archivo cerrado):
+   powershell -ExecutionPolicy Bypass -File "aplicar_arreglo.ps1" -Target "<ruta del .xlsm>" -Project "<carpeta para el respaldo>" -Scratch "<esta carpeta>"
+   (La carpeta -Project debe tener una subcarpeta Respaldos.)
+
+prueba_respaldo.ps1
+   Prueba que use: copia el archivo a una carpeta normal y a una de ruta larga, y corre el respaldo y la preparacion.
+   Usa el reporte del CRM del 30-11 de Descargas.
+
+Causa del error: Excel no puede guardar si la ruta completa pasa de 218 caracteres.

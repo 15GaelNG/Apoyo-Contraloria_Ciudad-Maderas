@@ -1,0 +1,479 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <base target="_top">
+  <style>
+    body { font-family: Arial, sans-serif; font-size: 13px; color: #202124; margin: 12px; }
+    h3 { font-size: 14px; margin: 16px 0 6px; }
+    .caja { border-radius: 6px; padding: 8px 10px; margin: 6px 0; }
+    .OK { background: #d9ead3; } .AVISO { background: #fff2cc; } .ERROR { background: #f4cccc; }
+    ul { margin: 4px 0; padding-left: 18px; } li { margin: 2px 0; }
+    table { border-collapse: collapse; width: 100%; } td { padding: 2px 0; vertical-align: top; } td:first-child { color: #5f6368; width: 48%; }
+    label { display: block; margin: 8px 0 2px; color: #5f6368; }
+    select, input { width: 100%; box-sizing: border-box; padding: 5px; font-size: 13px; }
+    .fila2 { display: flex; gap: 8px; } .fila2 > div { flex: 1; }
+    button { margin-top: 14px; width: 100%; padding: 9px; font-size: 14px; background: #1f3864; color: #fff; border: 0; border-radius: 4px; cursor: pointer; }
+    button:disabled { background: #9aa0a6; cursor: default; }
+    button.quitar { width: auto; margin: 0 0 0 6px; padding: 1px 7px; font-size: 11px; background: #fff; color: #c5221f; border: 1px solid #c5221f; }
+    button.quitar:disabled { color: #9aa0a6; border-color: #9aa0a6; background: #fff; }
+    .nota { color: #5f6368; font-size: 12px; }
+    .ok { color: #137333; } .no { color: #c5221f; }
+    label.check { display: flex; align-items: center; gap: 6px; color: #202124; margin: 4px 0; }
+    label.check input { width: auto; margin: 0; }
+    .reub { background: #e8f0fe; border-radius: 6px; padding: 4px 10px 10px; margin-top: 8px; }
+    a { color: #1a73e8; }
+    /* Pantalla de carga: aparece al instante, giro de 0.6 s */
+    #capa { position: fixed; inset: 0; background: rgba(255,255,255,.88); display: none; z-index: 10;
+      flex-direction: column; align-items: center; justify-content: center; gap: 12px; text-align: center; padding: 0 20px; }
+    .giro { width: 30px; height: 30px; border: 3px solid #d2e3fc; border-top-color: #1f3864; border-radius: 50%; animation: giro .6s linear infinite; }
+    @keyframes giro { to { transform: rotate(360deg); } }
+    #capaTiempo { color: #5f6368; font-size: 12px; min-height: 15px; }
+  </style>
+</head>
+<body>
+  <div id="capa"><div class="giro"></div><b id="capaTexto"></b><div id="capaTiempo"></div></div>
+  <div id="cargando"></div>
+  <div id="contenido" style="display:none">
+    <div><b id="cliente"></b></div>
+    <div class="nota" id="lotes"></div>
+    <label>Tipo de caso</label>
+    <select id="tipoCaso" onchange="cambiarCaso()">
+      <option value="">Upgrade (terreno → casa)</option>
+      <option value="pen-pen">Casa Península → Casa Península</option>
+      <option value="pen-otros">Casa Península → CMP normal / otros desarrollos</option>
+    </select>
+
+    <div id="avisoReub" style="display:none">
+      <h3>Reubicación</h3>
+      <div class="nota" id="motivoReub"></div>
+    </div>
+
+    <h3>Validación</h3>
+    <div id="validacion"></div>
+
+    <h3>Documentos del caso</h3>
+    <div class="nota">Sube: los <b>estados de cuenta</b> de Neodata (casa y terreno, o uno con ambos), el <b>resumen</b> de
+      presupuesto de aditivas (PDF) y la <b>corrida del sistema</b> del lote origen (.xlsx). Se guardan en la carpeta del caso.</div>
+    <ul id="archivos"></ul>
+    <input type="file" id="archivo" multiple accept=".xls,.xlsx,.html,.htm,.pdf">
+    <div id="subida" class="nota"></div>
+    <div class="nota" style="margin-top:8px"><b>Estados de cuenta</b></div>
+    <div id="neodata"></div>
+    <div class="nota" style="margin-top:8px"><b>Resumen de aditivas</b></div>
+    <div id="aditivas"></div>
+    <div class="nota" style="margin-top:8px"><b>Corrida del sistema (lote origen)</b></div>
+    <div id="corridaOrigen"></div>
+
+    <h3>Del Kardex</h3>
+    <table id="kardex"></table>
+
+    <div id="formUpgrade">
+    <h3>Para la corrida</h3>
+    <label>Desarrollo <span class="nota" id="codigo"></span></label>
+    <select id="desarrollo"></select>
+    <div class="fila2">
+      <div><label>Clúster</label><input id="cluster"></div>
+      <div><label>Lote</label><input id="lote" type="number"></div>
+    </div>
+    <label>Modelo de casa</label>
+    <select id="modelo"></select>
+    <div class="fila2">
+      <div><label>Costo m² casa</label><select id="costoM2Casa"></select></div>
+      <div><label>Tramitología</label><select id="tramitologia"></select></div>
+    </div>
+    <div class="fila2">
+      <div><label>Utilidad</label><select id="utilidad"></select></div>
+      <div id="cajaEnganche"><label>% enganche origen <span class="nota" id="origenEnganche"></span></label><select id="engancheOrigen"></select></div>
+    </div>
+    <div id="cajaTipo">
+      <label>Tipo de corrida <span class="nota" id="origenTipo"></span></label>
+      <select id="tipoCorrida" onchange="mostrarObra()"><option value="">— elegir —</option><option value="normal">Normal</option><option value="crediflex">CrediFlex (inicio y entrega de obra)</option></select>
+      <div id="cajaApartado">
+        <label>Fecha de apartado (compra original) <span class="nota" id="origenApartado"></span></label>
+        <input id="fechaApartado" type="date" onchange="mostrarObra()">
+        <div class="nota" id="pctObra"></div>
+      </div>
+    </div>
+    <div class="reub" id="camposReub" style="display:none">
+      <div class="nota"><b>Condiciones de la reubicación</b>: enganche = aportado casa; una mensualidad fija para todo el plazo
+        (los MSI pagan lo mismo que los meses con interés).</div>
+      <div class="fila2">
+        <div><label>Tasa anual % <span class="nota" id="origenTasa"></span></label><input id="tasa" placeholder="13.3"></div>
+        <div><label>Plazo (meses)</label><input id="plazo" type="number"></div>
+      </div>
+      <label>Primera mensualidad <span class="nota" id="finOriginal"></span></label><input id="primeraMensualidad" type="date" onchange="ajustarPlazo()">
+    </div>
+    <h3>Aditivas (costo, del resumen de aditivas) <span class="nota" id="origenAditivas"></span></h3>
+    <label>Cimentación</label><input id="cimentacion" placeholder="0.00">
+    <label>Barda perimetral</label><input id="barda" placeholder="0.00">
+    <label>Terreno excedente</label><input id="terrenoExcedente" placeholder="0.00">
+    <label>Techumbre</label><input id="techumbre" placeholder="0.00">
+    </div>
+
+    <div id="formPen" style="display:none">
+      <h3>Para la corrida <span class="nota" id="penTitulo"></span></h3>
+      <label>Desarrollo</label><select id="penDesarrollo"></select>
+      <div class="fila2">
+        <div><label>Clúster</label><input id="penCluster"></div>
+        <div><label>Lote</label><input id="penLote" type="number"></div>
+      </div>
+      <label>Modelo de casa</label><select id="penModelo" onchange="supDelModelo()"></select>
+      <div class="fila2" id="cajaPrecioCasa">
+        <div><label>Sup. casa (m²)</label><input id="penSupCasa"></div>
+        <div><label>Precio m² casa (compra original)</label><input id="penPrecioM2" placeholder="15680"></div>
+      </div>
+      <div class="nota" id="notaCasa"></div>
+      <div class="fila2">
+        <div><label>Plazo (meses)</label><input id="penPlazo" type="number"></div>
+        <div><label>MSI</label><input id="penMSI" type="number"></div>
+      </div>
+      <div class="fila2">
+        <div><label>Enganche (total aportado)</label><input id="penAportado"></div>
+        <div><label>Tasa anual % <span class="nota" id="penOrigenTasa"></span></label><input id="penTasa" placeholder="la de la plantilla"></div>
+      </div>
+      <label>Primera mensualidad</label><input id="penPrimera" type="date">
+      <div id="cajaPenObra">
+        <label>Fecha de apartado (compra original) <span class="nota" id="penOrigenApartado"></span></label>
+        <input id="penFechaApartado" type="date" onchange="mostrarObraPen()">
+        <div class="nota" id="penPctObra"></div>
+        <h3>Aditivas (costo, del resumen de aditivas)</h3>
+        <div class="fila2">
+          <div><label>Techumbre</label><input id="penTechumbre" placeholder="0.00"></div>
+          <div><label>Cimentación</label><input id="penCimentacion" placeholder="0.00"></div>
+        </div>
+        <div class="fila2">
+          <div><label>Barda perimetral</label><input id="penBarda" placeholder="0.00"></div>
+          <div><label>Terreno excedente</label><input id="penExcedente" placeholder="0.00"></div>
+        </div>
+      </div>
+    </div>
+
+    <button id="generar" onclick="generar()">Generar corrida</button>
+    <div id="resultado"></div>
+  </div>
+
+  <script>
+    var FILA = <?= filaKardex ?>;
+    var pct = function (x) { return (Math.round(x * 1000) / 10) + '%'; };
+    var dinero = function (x) { return '$' + Number(x).toLocaleString('es-MX'); };
+    function el(id) { return document.getElementById(id); }
+    function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+    function opciones(id, lista, etiqueta, elegido) {
+      el(id).innerHTML = (elegido === '' ? '<option value="">— elegir —</option>' : '') + lista.map(function (x) {
+        return '<option value="' + esc(x) + '"' + (String(x) === String(elegido) ? ' selected' : '') + '>' + esc(etiqueta ? etiqueta(x) : x) + '</option>';
+      }).join('');
+    }
+    // Pantalla de carga sobre el panel (bloquea clics mientras el servidor trabaja)
+    var relojCarga = null;
+    function cargando(texto) {
+      el('capaTexto').textContent = texto;
+      if (el('capa').style.display !== 'flex') {
+        var inicio = Date.now();
+        el('capaTiempo').textContent = '';
+        el('capa').style.display = 'flex';
+        clearInterval(relojCarga);
+        relojCarga = setInterval(function () {
+          var s = Math.round((Date.now() - inicio) / 1000);
+          el('capaTiempo').textContent = s < 3 ? '' : s + ' s';
+        }, 500);
+      }
+    }
+    function listo() { clearInterval(relojCarga); el('capa').style.display = 'none'; }
+    cargando('Leyendo el registro del Kardex y validándolo…');
+    function fallo(e) {
+      listo();
+      el('cargando').style.display = 'none';
+      el('contenido').style.display = 'block';
+      el('resultado').innerHTML = '<div class="caja ERROR">' + esc(e.message || e) + '</div>';
+      el('generar').disabled = false;
+      el('generar').textContent = 'Generar corrida';
+    }
+
+    function cajaValidacion(v, extra) {
+      var html = '<div class="caja ' + v.estado + '"><b>' + v.estado + '</b>';
+      if (v.errores.length) html += '<ul>' + v.errores.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>';
+      if (v.avisos.length) html += '<div class="nota">Avisos:</div><ul>' + v.avisos.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>';
+      if (v.ok && v.ok.length && v.estado !== 'ERROR') html += '<div class="nota">Cuadran: ' + v.ok.length + ' de ' + (v.ok.length + v.errores.length + v.avisos.length) + '</div>';
+      return html + (extra || '') + '</div>';
+    }
+
+    el('archivo').addEventListener('change', function () {
+      var archivos = Array.prototype.slice.call(el('archivo').files);
+      if (!archivos.length) return;
+      var pendientes = archivos.length;
+      el('subida').textContent = '';
+      cargando('Subiendo ' + pendientes + ' archivo(s)…');
+      archivos.forEach(function (a) {
+        var lector = new FileReader();
+        lector.onload = function () {
+          var base64 = String(lector.result).split(',')[1];
+          google.script.run.withSuccessHandler(function () {
+            if (--pendientes === 0) { cargando('Leyendo los documentos y revisándolos contra el Kardex…'); el('archivo').value = ''; cargar(); }
+            else cargando('Subiendo ' + pendientes + ' archivo(s)…');
+          }).withFailureHandler(fallo).subirDocumento(FILA, a.name, base64, a.type);
+        };
+        lector.readAsDataURL(a);
+      });
+    });
+
+    var ARCHIVOS = [];
+    var REUB = null;          // null = lo que sugiere el Kardex; true/false = lo que eligió el analista
+    var FIN_ORIGINAL = '';    // última mensualidad del plan original (de la corrida del sistema)
+    var VIGENCIAS = [];       // hoja "Vigencias obra": [{hasta, inicio, entrega}]
+    // % de inicio y entrega de obra según la fecha de apartado (misma regla que porcentajesObra en Corrida.gs)
+    function mostrarObra() {
+      el('cajaApartado').style.display = el('tipoCorrida').value === 'crediflex' ? 'block' : 'none';
+      var f = el('fechaApartado').value;
+      if (!f || !VIGENCIAS.length) { el('pctObra').textContent = 'Sin fecha de apartado no se pueden calcular los % de inicio y entrega de obra.'; return; }
+      var v = VIGENCIAS.filter(function (x) { return x.hasta && f <= x.hasta; })[0] || VIGENCIAS[VIGENCIAS.length - 1];
+      var p6 = function (x) { return (Math.round(x * 1e6) / 1e4) + '%'; };
+      el('pctObra').textContent = 'Inicio de obra ' + p6(v.inicio) + ' y entrega ' + p6(v.entrega) + ' del saldo consolidado (' +
+        (v.hasta ? 'apartados hasta el ' + v.hasta.split('-').reverse().join('/') : 'vigentes a la fecha') + ').';
+    }
+    // El plazo de la reubicación termina en la misma fecha que el plan original
+    function ajustarPlazo() {
+      var f = el('primeraMensualidad').value;
+      if (!FIN_ORIGINAL || !f) return;
+      var meses = (Number(FIN_ORIGINAL.slice(0, 4)) - Number(f.slice(0, 4))) * 12 + (Number(FIN_ORIGINAL.slice(5, 7)) - Number(f.slice(5, 7))) + 1;
+      if (meses > 0) el('plazo').value = meses;
+    }
+    function quitar(boton, i) {
+      var id = ARCHIVOS[i].id, nombre = ARCHIVOS[i].nombre;
+      boton.disabled = true;
+      boton.textContent = 'Quitando…';
+      cargando('Quitando ' + nombre + '…');
+      google.script.run.withSuccessHandler(function () {
+        cargando('Revisando contra el Kardex…');
+        cargar();
+      }).withFailureHandler(fallo).quitarDocumento(FILA, id);
+    }
+
+    // ---- Casa Península: otra plantilla y otros datos ----
+    var DATOS = null;              // lo último que regresó datosPanel
+    var LISTAS_PEN = {};           // modelos y desarrollos de cada plantilla Península (se leen una vez)
+    function esPen() { return el('tipoCaso').value !== ''; }
+    function cambiarCaso() {
+      var tipo = el('tipoCaso').value;
+      el('formUpgrade').style.display = tipo ? 'none' : 'block';
+      el('formPen').style.display = tipo ? 'block' : 'none';
+      el('avisoReub').style.display = !tipo && REUB ? 'block' : 'none';
+      el('resultado').innerHTML = '';
+      el('generar').textContent = 'Generar corrida';
+      actualizarBloqueo();
+      if (!tipo) return;
+      el('penTitulo').textContent = '(' + el('tipoCaso').options[el('tipoCaso').selectedIndex].text + ')';
+      el('cajaPrecioCasa').style.display = tipo === 'pen-pen' ? 'flex' : 'none';
+      el('cajaPenObra').style.display = tipo === 'pen-otros' ? 'block' : 'none';
+      el('notaCasa').textContent = tipo === 'pen-pen' ? 'Se respeta el precio de la casa de la compra original (superficie × precio m²).' :
+        'Casa a costo de $11,500/m² + utilidad (lo calcula la plantilla); inicio y entrega de obra como CrediFlex.';
+      var P = DATOS.peninsula;
+      el('penPlazo').value = (tipo === 'pen-pen' ? P.plazoRestante : P.plazo) || '';
+      if (LISTAS_PEN[tipo]) { llenarListasPen(tipo); return; }
+      cargando('Leyendo la plantilla ' + el('tipoCaso').options[el('tipoCaso').selectedIndex].text + '…');
+      google.script.run.withSuccessHandler(function (l) { LISTAS_PEN[tipo] = l; llenarListasPen(tipo); listo(); })
+        .withFailureHandler(function (e) { el('tipoCaso').value = ''; cambiarCaso(); fallo(e); }).listasPeninsula(tipo);
+    }
+    function llenarListasPen(tipo) {
+      var l = LISTAS_PEN[tipo], s = DATOS.sugeridos;
+      var desa = l.desarrollos.indexOf(el('penDesarrollo').value) >= 0 ? el('penDesarrollo').value :
+        (l.desarrollos.indexOf(s.desarrollo) >= 0 ? s.desarrollo : '');
+      opciones('penDesarrollo', l.desarrollos, null, desa);
+      var nombres = l.modelos.map(function (m) { return m.nombre; });
+      var mod = nombres.indexOf(el('penModelo').value) >= 0 ? el('penModelo').value : (nombres.indexOf(s.modelo) >= 0 ? s.modelo : '');
+      opciones('penModelo', nombres, null, mod);
+      supDelModelo();
+    }
+    function supDelModelo() {
+      var l = LISTAS_PEN[el('tipoCaso').value];
+      var m = l && l.modelos.filter(function (x) { return x.nombre === el('penModelo').value; })[0];
+      if (m && el('tipoCaso').value === 'pen-pen') el('penSupCasa').value = m.superficie;
+    }
+    function mostrarObraPen() {
+      var f = el('penFechaApartado').value;
+      if (!f || !VIGENCIAS.length) { el('penPctObra').textContent = 'Sin fecha de apartado no se pueden calcular los % de inicio y entrega de obra.'; return; }
+      var v = VIGENCIAS.filter(function (x) { return x.hasta && f <= x.hasta; })[0] || VIGENCIAS[VIGENCIAS.length - 1];
+      var p6 = function (x) { return (Math.round(x * 1e6) / 1e4) + '%'; };
+      el('penPctObra').textContent = 'Inicio de obra ' + p6(v.inicio) + ' y entrega ' + p6(v.entrega) + ' del saldo consolidado (H9).';
+    }
+    function llenarPen(d) {
+      var P = d.peninsula, s = d.sugeridos;
+      if (!el('penCluster').value) el('penCluster').value = s.cluster || '';
+      if (!el('penLote').value) el('penLote').value = s.lote || '';
+      if (!el('penAportado').value) el('penAportado').value = P.aportado === null ? '' : P.aportado;
+      if (!el('penPrimera').value) el('penPrimera').value = P.primeraMensualidad || '';
+      if (!el('penTasa').value && P.tasa !== null) el('penTasa').value = P.tasa;
+      el('penOrigenTasa').textContent = P.tasa !== null ? '(corrida del sistema)' : '';
+      if (!el('penMSI').value) el('penMSI').value = P.mesesMSI;
+      if (!el('penFechaApartado').value) el('penFechaApartado').value = s.fechaApartado || '';
+      el('penOrigenApartado').textContent = s.fechaApartado ? '(2 meses antes de la 1ª mensualidad)' : '';
+      [['penTechumbre', 'techumbre'], ['penCimentacion', 'cimentacion'], ['penBarda', 'barda'], ['penExcedente', 'terrenoExcedente']].forEach(function (x) {
+        if (!el(x[0]).value && s[x[1]] !== null && s[x[1]] !== undefined) el(x[0]).value = s[x[1]];
+      });
+      mostrarObraPen();
+    }
+    // Upgrade: bloquean el Kardex, lo que falta en él y los documentos. Península: el Kardex y los estados de cuenta.
+    function actualizarBloqueo() {
+      if (!DATOS) return;
+      var d = DATOS, v = d.validacion, docs = d.documentos;
+      var docsError = esPen() ? docs.validacion.estado === 'ERROR' :
+        docs.validacion.estado === 'ERROR' || docs.aditivas.estado === 'ERROR' || docs.corridaOrigen.estado === 'ERROR';
+      var bloqueado = v.estado === 'ERROR' || (!esPen() && d.faltan.length > 0) || docsError;
+      el('generar').disabled = bloqueado;
+      el('resultado').innerHTML = !bloqueado ? '' : '<p class="nota">No se puede generar: ' +
+        (v.estado !== 'ERROR' && docsError ?
+          'sube los documentos que faltan o corrige el Kardex para que cuadre con ellos (ver Documentos del caso).' :
+          'corrige el registro en el Kardex, vuelve a correr Validar Kardex y abre de nuevo el panel.') + '</p>';
+    }
+
+    function cargar() { google.script.run.withSuccessHandler(function (d) {
+      DATOS = d;
+      el('subida').textContent = '';
+      el('cliente').textContent = d.cliente;
+      el('lotes').textContent = d.loteOrigen + ' → ' + d.loteDestino + ' · fila ' + d.filaKardex + ' del Kardex';
+      var v = d.validacion;
+      el('validacion').innerHTML = cajaValidacion(v, d.faltan.length ? '<div>Faltan en el Kardex: ' + esc(d.faltan.join(', ')) + '</div>' : '');
+      var docs = d.documentos;
+      ARCHIVOS = docs.archivos;
+      el('archivos').innerHTML = docs.archivos.length ? docs.archivos.map(function (a, i) {
+        return '<li><a href="' + a.url + '" target="_blank">' + esc(a.nombre) + '</a> <span class="nota">' + esc(a.tipo) +
+          (a.contrato ? ' · ' + esc(a.contrato) : '') + (a.fechaSaldo ? ' · saldo al ' + esc(a.fechaSaldo) : '') + '</span>' +
+          '<button class="quitar" title="Mandar a la papelera de Drive" onclick="quitar(this, ' + i + ')">Quitar</button></li>';
+      }).join('') : '<li class="nota">Sin archivos todavía' + (docs.exigidos ? ' (son obligatorios para generar)' : '') + '</li>';
+      el('neodata').innerHTML = cajaValidacion(docs.validacion);
+      el('aditivas').innerHTML = cajaValidacion(docs.aditivas);
+      el('corridaOrigen').innerHTML = cajaValidacion(docs.corridaOrigen);
+      el('kardex').innerHTML = d.kardex.map(function (x) { return '<tr><td>' + esc(x[0]) + '</td><td>' + esc(x[1]) + '</td></tr>'; }).join('');
+
+      var s = d.sugeridos, L = d.listas;
+      el('codigo').textContent = s.codigoDesarrollo ? '(' + s.codigoDesarrollo + ')' : '';
+      opciones('desarrollo', L.desarrollos, null, s.desarrollo);
+      opciones('modelo', L.modelos, null, s.modelo);
+      el('cluster').value = s.cluster;
+      el('lote').value = s.lote || '';
+      var o = function (x, porOmision) { return x === null || x === undefined ? porOmision : x; };
+      opciones('costoM2Casa', L.costoM2Casa, dinero, o(s.costoM2Casa, L.costoM2Casa[0]));
+      opciones('tramitologia', L.tramitologia, dinero, o(s.tramitologia, L.tramitologia[0]));
+      opciones('utilidad', L.utilidad, pct, o(s.utilidad, L.utilidad[0]));
+      ['cimentacion', 'barda', 'terrenoExcedente', 'techumbre'].forEach(function (k) { el(k).value = s[k] === null || s[k] === undefined ? '' : s[k]; });
+      el('origenAditivas').textContent = docs.delResumen ? '(leídos del resumen de aditivas)' : '';
+      opciones('engancheOrigen', L.engancheOrigen, pct, s.engancheOrigen === null || s.engancheOrigen === undefined ? '' : s.engancheOrigen);
+      el('origenEnganche').textContent = docs.deCorridaOrigen ? '(de la corrida del sistema' +
+        (d.tasaOrigen !== null ? ', tasa ' + d.tasaOrigen + '%' : '') + ')' : '';
+      VIGENCIAS = d.vigenciasObra || [];
+      if (!el('tipoCorrida').value) el('tipoCorrida').value = s.tipoCorrida || '';
+      el('origenTipo').textContent = s.tipoCorrida ? '(según la corrida del sistema)' : '';
+      if (!el('fechaApartado').value) el('fechaApartado').value = s.fechaApartado || '';
+      el('origenApartado').textContent = s.fechaApartado ? '(2 meses antes de la 1ª mensualidad, de la ' + s.fechaApartadoOrigen + ')' : '';
+      mostrarObra();
+
+      var R = d.reubicacion;
+      REUB = R.activo;
+      // Ya no hay casilla: la reubicación solo se toma cuando el Kardex la marca (DENTRO DE LISTADO …)
+      el('avisoReub').style.display = R.activo ? 'block' : 'none';
+      el('motivoReub').textContent = R.activo ? 'Se respetan las condiciones de la compra original. Según el Kardex: ' + R.motivo + '.' : '';
+      el('camposReub').style.display = R.activo ? 'block' : 'none';
+      el('cajaEnganche').style.visibility = R.activo ? 'hidden' : 'visible';
+      el('cajaTipo').style.display = R.activo ? 'none' : 'block';
+      FIN_ORIGINAL = R.finOriginal;
+      if (R.activo) {
+        if (!el('tasa').value && R.tasa !== null) el('tasa').value = R.tasa;
+        el('origenTasa').textContent = R.tasa !== null ? '(de la corrida del sistema)' : '(de la corrida original del cliente)';
+        if (!el('primeraMensualidad').value) el('primeraMensualidad').value = R.primeraMensualidad;
+        if (!el('plazo').value) el('plazo').value = R.plazo || '';
+        el('finOriginal').textContent = R.finOriginal ? '(el plan original termina el ' + R.finOriginal.split('-').reverse().join('/') + ')' : '';
+        ajustarPlazo();
+      }
+
+      llenarPen(d);
+      if (esPen()) { el('avisoReub').style.display = 'none'; if (LISTAS_PEN[el('tipoCaso').value]) llenarListasPen(el('tipoCaso').value); }
+      actualizarBloqueo();
+      el('cargando').style.display = 'none';
+      el('contenido').style.display = 'block';
+      listo();
+    }).withFailureHandler(fallo).datosPanel(FILA, REUB); }
+    cargar();
+
+    function generarPen() {
+      var tipo = el('tipoCaso').value;
+      var form = { tipoCaso: tipo };
+      [['desarrollo', 'penDesarrollo'], ['cluster', 'penCluster'], ['lote', 'penLote'], ['modelo', 'penModelo'], ['supCasa', 'penSupCasa'],
+        ['precioM2Casa', 'penPrecioM2'], ['plazo', 'penPlazo'], ['mesesMSI', 'penMSI'], ['aportado', 'penAportado'], ['tasa', 'penTasa'],
+        ['primeraMensualidad', 'penPrimera'], ['fechaApartado', 'penFechaApartado'], ['techumbre', 'penTechumbre'],
+        ['cimentacion', 'penCimentacion'], ['barda', 'penBarda'], ['terrenoExcedente', 'penExcedente']].forEach(function (x) { form[x[0]] = el(x[1]).value; });
+      var falta = [];
+      if (!form.desarrollo) falta.push('desarrollo');
+      if (!form.modelo) falta.push('modelo');
+      if (!form.plazo) falta.push('plazo');
+      if (!form.aportado) falta.push('enganche');
+      if (!form.primeraMensualidad) falta.push('primera mensualidad');
+      if (tipo === 'pen-pen' && !form.supCasa) falta.push('superficie de la casa');
+      if (tipo === 'pen-pen' && !form.precioM2Casa) falta.push('precio m² de la casa');
+      if (tipo === 'pen-otros' && !form.fechaApartado) falta.push('fecha de apartado');
+      if (falta.length) { el('resultado').innerHTML = '<div class="caja AVISO">Captura: ' + falta.join(', ') + '</div>'; return; }
+      el('generar').disabled = true;
+      el('generar').textContent = 'Generando…';
+      el('resultado').innerHTML = '';
+      cargando('Generando la corrida: copiando el simulador Península y capturando los datos…');
+      google.script.run.withSuccessHandler(function (r) {
+        listo();
+        el('generar').textContent = 'Corrida generada';
+        el('resultado').innerHTML = '<div class="caja OK"><b>Listo:</b> <a href="' + r.url + '" target="_blank">' + esc(r.nombre) + '</a>' +
+          '<div class="nota"><a href="' + r.carpeta + '" target="_blank">Carpeta del caso</a></div></div>' +
+          '<h3>' + esc(r.tipoTexto) + '</h3><div>' + esc(r.plan) + '</div>' +
+          '<div class="nota">Saldo consolidado (H9): $' + esc(r.saldoConsolidado) + '</div>' +
+          '<div class="nota">' + esc(r.obra) + '</div>' +
+          (r.revision.length ? '<h3>Validaciones de la corrida</h3><ul>' + r.revision.map(function (x) {
+            return '<li class="' + (x.ok ? 'ok' : 'no') + '">' + (x.ok ? '✔ ' : '✘ ') + esc(x.celda + ': ' + x.texto) + '</li>';
+          }).join('') + '</ul>' : '') +
+          (r.avisoCalculo ? '<div class="caja AVISO">' + esc(r.avisoCalculo) + '</div>' : '') +
+          '<p class="nota">Revisa la corrida' + (r.revision.length ? ' y, cuando I20 e I21 estén en VERDADERO,' : ' y') +
+          ' genera la OC desde la pestaña Generadas.</p>';
+      }).withFailureHandler(fallo).generarCorrida(FILA, form);
+    }
+
+    function generar() {
+      if (esPen()) return generarPen();
+      var form = {};
+      ['desarrollo', 'cluster', 'lote', 'modelo', 'costoM2Casa', 'tramitologia', 'utilidad', 'engancheOrigen',
+        'cimentacion', 'barda', 'terrenoExcedente', 'techumbre', 'tasa', 'plazo', 'primeraMensualidad', 'fechaApartado', 'tipoCorrida'].forEach(function (k) { form[k] = el(k).value; });
+      form.reubicacion = REUB === true;
+      var falta = [];
+      if (!form.desarrollo) falta.push('desarrollo');
+      if (!form.modelo) falta.push('modelo');
+      if (!form.reubicacion && !form.tipoCorrida) falta.push('tipo de corrida');
+      if (!form.reubicacion && form.tipoCorrida === 'crediflex' && !form.fechaApartado) falta.push('fecha de apartado');
+      if (form.reubicacion) {
+        if (!form.tasa) falta.push('tasa anual');
+        if (!form.plazo) falta.push('plazo');
+        if (!form.primeraMensualidad) falta.push('primera mensualidad');
+      } else if (form.engancheOrigen === '') falta.push('% enganche origen');
+      if (falta.length) { el('resultado').innerHTML = '<div class="caja AVISO">Elige: ' + falta.join(', ') + '</div>'; return; }
+      el('generar').disabled = true;
+      el('generar').textContent = 'Generando…';
+      el('resultado').innerHTML = '';
+      cargando('Generando la corrida: copiando el simulador y capturando los datos…');
+      google.script.run.withSuccessHandler(function (r) {
+        listo();
+        el('generar').textContent = 'Corrida generada';
+        var h = '<div class="caja OK"><b>Listo:</b> <a href="' + r.url + '" target="_blank">' + esc(r.nombre) + '</a>' +
+          '<div class="nota"><a href="' + r.carpeta + '" target="_blank">Carpeta del caso</a></div></div>' +
+          (r.reubicacion ?
+            '<h3>Plan de la reubicación</h3><div>' + esc(r.plan) + '</div>' +
+            (r.avisoCalculo ? '<div class="caja AVISO">' + esc(r.avisoCalculo) + '</div>' : '') +
+            '<p class="nota">Revisa en la corrida que la mensualidad con interés (H22) sea igual a la de los MSI y que el saldo termine en 0. ' +
+            'En la reubicación no aplican O17, O18, O20 ni O21: genera la OC desde la pestaña Generadas.</p>' :
+          '<h3>Plan de MSI ' + (r.origenPlan === 'estado de cuenta' ? '(del estado de cuenta + meses nuevos)' : 'sugerido') + '</h3><div>' + esc(r.plan) + '</div>' +
+          '<div class="nota">Mensualidad base (M24): $' + esc(r.mensualidadBase) + '</div>' +
+          '<div class="nota">' + esc(r.obra) + '</div>' +
+          '<h3>Validaciones de la corrida</h3><ul>' + r.revision.map(function (x) {
+            return '<li class="' + (x.ok ? 'ok' : 'no') + '">' + (x.ok ? '✔ ' : '✘ ') + esc(x.celda + ': ' + x.texto) + '</li>';
+          }).join('') + '</ul>' +
+          (r.avisoCalculo ? '<div class="caja AVISO">' + esc(r.avisoCalculo) + '</div>' : '') +
+          '<p class="nota">Revisa en la corrida los montos (H17:H21) y los abonos a capital (columna J) y ajústalos si se acordó otra cosa con el cliente. ' +
+          'Cuando ' + r.revision.map(function (x) { return x.celda; }).join(', ') + ' estén en VERDADERO, genera la OC desde la pestaña Generadas.</p>');
+        el('resultado').innerHTML = h;
+      }).withFailureHandler(fallo).generarCorrida(FILA, form);
+    }
+  </script>
+</body>
+</html>
