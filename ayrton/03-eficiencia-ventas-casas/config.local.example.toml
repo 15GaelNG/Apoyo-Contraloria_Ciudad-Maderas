@@ -1,0 +1,16 @@
+# Copia este archivo como config.local.toml y llénalo (el instalador lo hace por ti).
+# config.local.toml NO se sube al repo: aquí van las rutas y credenciales de esta PC.
+
+[pc]
+persona = "SILVIA"
+
+[rutas]
+downloader = "C:/Eficiencia/Downloader"
+descargas = "C:/Eficiencia/Downloader/descargas"
+reportes = "C:/Eficiencia/Reportes"          # aquí se guardan los Excel de cada mes
+cliente_oauth = "C:/Eficiencia/credenciales/cliente_oauth.json"
+token = "C:/Eficiencia/credenciales/token_google.json"
+pdftotext = ""                               # vacío = el que venga con Git para Windows
+
+[sheet]
+id = ""                                      # «Eficiencia Casas» (Google Sheets)

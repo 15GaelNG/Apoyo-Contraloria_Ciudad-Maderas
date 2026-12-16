@@ -1,0 +1,9 @@
+/* Lo propio de Eficiencia (lo demás viene de app.css, igual que la Bitácora). */
+.mini-pasos { margin: 8px 0 0; padding-left: 18px; color: #D5E0E7; font-size: .86rem; display: grid; gap: 6px; }
+.mini-pasos b { color: #fff; }
+.card.pregunta { border-color: var(--gold); box-shadow: 0 0 0 3px var(--focus), var(--shadow); }
+.faq h3 { margin: 18px 0 6px; }
+.faq h3:first-child { margin-top: 0; }
+.faq p { color: var(--text); max-width: 820px; }
+select.input { padding: 7px 10px; }
+.brand-mark { font-size: 1.2rem; }

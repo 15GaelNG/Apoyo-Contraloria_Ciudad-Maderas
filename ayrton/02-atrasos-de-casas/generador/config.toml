@@ -1,0 +1,127 @@
+# Configuración del generador de atrasos de casas.
+# Fuentes: pestañas TIEMPOS, AUT DG y DIRECTORIO del Sheet "ATRASOS - CASAS - SIL" (leídas el 27/11/2026).
+# Lo marcado con "A CONFIRMAR" es una suposición que hay que validar con Silvia.
+
+# Carpeta donde `dl casas in-process` deja una descarga por día (descargas/casas/en_proceso/AAAA-MM-DD/en_proceso.xlsx).
+fuente_en_proceso = 'D:\Usuarios\Ciudad Maderas\Documentos\Downloader\descargas\casas\en_proceso'
+
+# Historial de `dl casas history` (descargas/casas/historial/AAAA-MM-DD/historial.xlsx). Se juntan todas las carpetas.
+fuente_historial = 'D:\Usuarios\Ciudad Maderas\Documentos\Downloader\descargas\casas\historial'
+
+# Días inhábiles además de sábado y domingo. Se deja VACÍO a propósito (decisión 27/11/2026): el CRM cuenta los
+# asuetos como hábiles y el Excel debe cuadrar con su "Tiempo en proceso (hábiles)". Los asuetos se quitan
+# por justificación del departamento, como hoy. Solo llenar si Silvia pide que el Excel salga sin asuetos.
+festivos = []   # p. ej. ["2026-11-16", "2026-12-25"]
+
+# ── Tiempos por estatus (días hábiles). area = a qué Excel va el atraso. ─────────────────────────────
+# area "" = no se reporta en este proceso (Comercialización).
+[tiempos]
+1  = { nombre = "Selección de modelos",                          area = "",               dias = 3 }
+2  = { nombre = "Total de adeudo y propuesta órdenes de compra", area = "PROYECTOS/ADMON", dias = 2 }  # Admon 2 · Proyectos 5 (10 con topográfico)
+3  = { nombre = "Integración de expediente y orden de compra final", area = "",           dias = 15 }
+4  = { nombre = "Revisión de expediente y corrida financiera",   area = "CONTRALORIA",    dias = 3 }
+5  = { nombre = "Generación de contratos",                       area = "JURIDICO",       dias = 2 }  # 3 en contrato de obra (ver [contrato_obra])
+6  = { nombre = "En proceso de firma de cliente",                area = "",               dias = 10 }
+7  = { nombre = "Validación de enganche",                        area = "ADMINISTRACION", dias = 2 }
+8  = { nombre = "Validación de contrato",                        area = "CONTRALORIA",    dias = 1 }
+9  = { nombre = "Firma de RL",                                   area = "",               dias = 1 }  # no se reporta (01/12/2026):
+                                                                                                    # Silvia mandó 2 de 28 en el histórico
+10 = { nombre = "Acuse de recibido",                             area = "",               dias = 1 }  # no se multa (30/11/2026): solo existe
+                                                                                                    # en contratos físicos y Silvia nunca lo cobra
+
+# Estatus 2 = dos áreas en serie: entra (asesor) → Administración valida (movimiento 2→2) → Proyectos avanza o rechaza.
+# Admon cuenta desde que entra al estatus 2; Proyectos, desde que Admon validó. Se resuelve con el historial;
+# si el lote no tiene historial descargado, va a "REVISAR".
+[estatus2]
+dias_admon = 2
+dias_proyectos = 5
+dias_proyectos_topografico = 10   # cuando la columna topografico = 1 (SÍ)
+# simultaneo = 1 (01/12/2026, manual MC010): Proyectos y Administración tienen el expediente al mismo tiempo y los días
+# no se suman; solo Proyectos se atrasa, desde la entrada al 2 (5 días, 10 con topográfico). Medido en el histórico: con
+# esta regla salen 0 atrasos en el estatus 2 de ago–nov, igual que Silvia. 0 = en serie (Admon 2 → Proyectos 5).
+simultaneo = 1
+reportar_admon = 0                # solo en serie: la parte de Administración no se reporta
+
+# Contrato de inicio de obra (manual CTR-MP04-SP01-MC010): en el estatus 5 hay 3 días y el único responsable es la
+# Dirección de Titulación (la DA de Jurídico). Se reconoce por el comentario del movimiento con el que el lote
+# entró al estatus 5 (p. ej. "CONTRATO DE OBRA, FÍSICO"). Necesita el historial del lote.
+[contrato_obra]
+dias = 3
+puestos = ["DIRECTOR"]
+
+# Lotes con rechazo o corrección (tipoMovimiento 1/2) en su estatus durante los últimos N días naturales antes del
+# corte: el CRM reinicia el conteo y Silvia los cuenta a mano. Siguen en el Excel con el conteo del CRM y además
+# salen en "REVISAR - RECHAZOS" con sus tramos.
+[rechazos]
+ventana_dias = 30
+
+# ── Multas por día, Casas Premium (AUT DG, vigentes desde el 1/ago/2026) ─────────────────────────────
+[tarifas]
+DIRECTOR = 100
+SUBDIRECTOR = 100
+GERENTE = 100
+COORDINADOR = 200
+EJECUTIVO = 600
+ADMINISTRADOR = 600   # Administración usa "ADMINISTRADOR" en vez de EJECUTIVO; se cobra igual (bitácora ATRASOS: $300 antes de ago, $600 después)
+
+# ── Línea de personas por departamento (DIRECTORIO). Orden = orden de las filas en el Excel. ─────────
+# usuario = "@responsableContraloria" / "@responsableJuridico" → se toma de la descarga, lote por lote.
+# Si la descarga dice SIN ESPECIFICAR, queda vacío (como en el Excel de Silvia: el depto confirma el nombre).
+
+[[linea.CONTRALORIA]]
+puesto = "DIRECTOR"
+usuario = "<NOMBRE DEL DIRECTOR>"
+[[linea.CONTRALORIA]]
+puesto = "SUBDIRECTOR"
+usuario = "<NOMBRE DEL SUBDIRECTOR>"
+[[linea.CONTRALORIA]]
+puesto = "GERENTE"
+usuario = "<NOMBRE DEL GERENTE>"
+[[linea.CONTRALORIA]]
+puesto = "COORDINADOR"
+usuario = "<NOMBRE DEL COORDINADOR>"   # Confirmado en la bitácora ATRASOS: 103 filas, la última del 31/08/2026. Erika no aparece nunca.
+[[linea.CONTRALORIA]]
+puesto = "EJECUTIVO"
+usuario = "@responsableContraloria"
+
+# Jurídico (Contratación y Titulación): desde la baja del coordinador solo se multa a la DA y al ejecutivo
+# (correo de Cinthya López, nov 2026). La DA se cobra con la tarifa de DIRECTOR.
+[[linea.JURIDICO]]
+puesto = "DIRECTOR"
+usuario = "<NOMBRE DEL DIRECTOR>"
+[[linea.JURIDICO]]
+puesto = "EJECUTIVO"
+usuario = "@responsableJuridico"
+
+[[linea.ADMINISTRACION]]
+puesto = "DIRECTOR"
+usuario = "<NOMBRE DEL DIRECTOR>"
+[[linea.ADMINISTRACION]]
+puesto = "SUBDIRECTOR"
+usuario = "<NOMBRE DEL SUBDIRECTOR>"
+[[linea.ADMINISTRACION]]
+puesto = "GERENTE"
+usuario = "<NOMBRE DEL GERENTE>"
+[[linea.ADMINISTRACION]]
+puesto = "COORDINADOR"
+usuario = "<NOMBRE DEL COORDINADOR>"
+[[linea.ADMINISTRACION]]
+puesto = "ADMINISTRADOR"
+usuario = "<NOMBRE DEL ADMINISTRADOR>"   # DIRECTORIO + bitácora ATRASOS coinciden. La multa de jun 2026 en DESCUENTOS CH
+                                       # lleva otras personas (línea anterior).
+
+[[linea.PROYECTOS]]
+puesto = "DIRECTOR"
+usuario = "<NOMBRE DEL DIRECTOR>"
+[[linea.PROYECTOS]]
+puesto = "SUBDIRECTOR"
+usuario = "<NOMBRE DEL SUBDIRECTOR>"
+[[linea.PROYECTOS]]
+puesto = "GERENTE"
+usuario = "<NOMBRE DEL GERENTE>"
+[[linea.PROYECTOS]]
+puesto = "COORDINADOR"
+usuario = "<NOMBRE DEL COORDINADOR>"
+[[linea.PROYECTOS]]
+puesto = "EJECUTIVO"
+usuario = "<NOMBRE DEL EJECUTIVO>"

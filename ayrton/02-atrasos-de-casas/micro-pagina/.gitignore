@@ -1,0 +1,4 @@
+# Datos de clientes del CRM (se arman con `npm run fixture`)
+tests/fixtures/
+node_modules/
+.clasprc.json

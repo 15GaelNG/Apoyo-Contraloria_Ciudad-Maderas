@@ -1,0 +1,58 @@
+# ─── Python ───────────────────────────────────────────────────────────────────
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+.venv
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# ─── Salidas del motor (datos reales de lotes y clientes) ─────────────────────
+# Anclado a la raíz: sin la «/» también se ignoraba src/bitacora/salidas/ (¡código!).
+/salida*/
+
+# ─── De cada PC: nunca al repo ────────────────────────────────────────────────
+config.local.toml
+tools/python_base.txt
+
+# ─── Credenciales y llaves (por si alguna vez caen aquí) ─────────────────────
+/credenciales/
+token*.json
+cliente_oauth*.json
+client_secret*.json
+*service-account*.json
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+id_rsa*
+id_ed25519*
+bitacora_motor
+bitacora_downloader
+
+# ─── Datos de trabajo y material interno ──────────────────────────────────────
+*.xlsx
+*.xls
+*.xlsm
+*.csv
+*.parquet
+*.npy
+*.har
+*.zip
+*.mp4
+~$*
+docs/*transcripci*
+docs/*.txt
+capturas*/
+
+# ─── Editor / sistema ─────────────────────────────────────────────────────────
+.idea/
+.vscode/
+Thumbs.db
+Desktop.ini
+*.tmp

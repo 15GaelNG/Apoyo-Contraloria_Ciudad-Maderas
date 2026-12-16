@@ -1,0 +1,14 @@
+# Configuración COMPARTIDA (va en el repo, igual para todos).
+# Lo de cada PC (rutas, credenciales, Sheet, persona) va en config.local.toml, que NO se sube.
+# Plantilla: config.local.example.toml. Lo del local gana.
+
+[descarga]
+intervalo = 6               # segundos entre peticiones de `dl` (no bajarlo: el servidor es de todos)
+tope_peticiones = 1500      # una corrida nunca pide más que esto; si pasa, se detiene y pide avisar
+
+[casas]
+# Campos de la lista de usuarios que, si cambian entre una foto y la siguiente, obligan a pedir el historial
+# de ese usuario (`dl crm user-history --id`). Los demás no afectan el reporte.
+campos_vigilados = ["id_rol", "tipo", "estatus", "id_lider", "id_sede", "sede", "grupoSede", "fac_humano", "simbolico"]
+# Documentos del CRM Casas de donde salen los montos (en este orden de preferencia).
+documentos_monto = ["CORRIDA CASAS", "ORDEN DE COMPRA (COMPLETO)"]

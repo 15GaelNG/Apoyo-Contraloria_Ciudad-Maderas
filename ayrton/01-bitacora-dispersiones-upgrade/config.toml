@@ -1,0 +1,57 @@
+# Configuración COMPARTIDA de la bitácora Upgrade (va en el repo, igual para todos).
+# Lo que es de cada PC (rutas, credenciales, Sheet destino, persona) va en config.local.toml,
+# que NO se sube al repo. Plantilla: config.local.example.toml. Lo del local gana.
+
+[rutas]
+# Copia descargada de la bitácora de Bere: solo se usa si no hay sesión de Google.
+bitacora_bere = "../docs/DISPERSIONES REESTRUCTURA 2026 (3).xlsx"
+salida = "salida"
+
+[bere]
+# Bitácora real de Bere en Google Sheets (se LEE en vivo, nunca se escribe).
+sheet_id = "18mTAYz5j3FZzLvCqcr9Z_a_iFft0sjwb3IoEJGr8y_4"
+
+[control]
+# Control UPGRADE de ventanilla (Google Sheets): traspaso, fecha de corrida y de ventanilla. Solo lectura.
+upgrade = ["1ENVAHisDH-I2atiKQxQdukANY-TDYCRkb_hIIjUM7Ok",   # Control UPGRADE 2026
+           "11ItHzAgZS91mf_h0lRDRA34imjfpAaLj9UDo09pre_I"]   # Control UPGRADE 2025
+# «Control reestructura» viejo (procesos 2023-2024; CONTROL REUBICACIONES / CONTROL ADENDUM): de aquí sale el PRIMER
+# proceso de un «Destino reubicado» / «2.º proceso» (Bere, 25-nov 50:00; pasado a Sheets por Ayrton el 10-dic).
+reestructura = ["1FcbM7EakKDsjlR2UcegGP0mMbk32vPt2l3-dc-cGj3E"]
+
+[sheet]
+# Pestañas que el motor NUNCA escribe (además, solo escribe en las que empiezan con "AUTO ").
+no_tocar = ["18 NOVIEMBRE 2026"]
+
+[descarga]
+# Las fuentes por lote (ventanita, estados de cuenta, historiales) solo se vuelven a bajar si el lote
+# cambió: dinero nuevo en "Verificar montos" o cambio en el panel; si no, se usa su descarga más reciente.
+# Medido el 23-nov: en 3 días solo cambiaron 4 de 83 ventanitas. Detalle: src/bitacora/incremental.py
+incremental = true
+dias_sin_senal = 2            # lotes que no salen en "Verificar montos" (Upgrades nuevos)
+# Ventanita con `--neodata-only` (Downloader, 24-nov): de cada lote solo pide lo de Neodata (1 petición en vez
+# de 4) y la completa solo si hace falta. Así se baja la de TODOS cada día (~440) y siempre está al día.
+ventana_solo_neodata = true
+# El estado de cuenta (GPH/Neodata) solo lo necesita la regla de 2ª/3ª mensualidad: se pide solo de los lotes
+# con esa leyenda. Si no hay sesión, la corrida sigue y esos lotes quedan para revisar en Neodata.
+estados_solo_mensualidad = true
+# "Verificar montos" (CRM, 1 petición por lote, ~350 al día). Ninguna regla lo usa: solo era el detector de
+# dinero nuevo para volver a bajar ventanitas y estados de cuenta. Ya no hace falta (24-nov): la ventanita se
+# baja de todos cada día con --neodata-only y el estado de cuenta, de los ~23 con leyenda de mensualidad.
+verificar_montos = false
+
+[descarga.dias_max]
+# Red de seguridad: se refresca aunque no cambie nada (escalonado). El motor pide revisar si la
+# ventanita usada es más vieja que su plazo.
+ventana = 7
+estados_cuenta = 14
+historial_proceso = 14
+historial_contratacion = 14
+
+[reglas]
+# Desde esta fecha de jurídico son 5 comisionistas (antes, 4).
+fecha_cinco_comisionistas = "2024-03-10"
+# Reubicación: si la superficie destino <= origen x este factor, es costo de operación.
+factor_superficie = 1.05
+# Diferencias menores o iguales a esto (en pesos) se consideran cero.
+tolerancia_pesos = 1.0

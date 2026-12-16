@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Eficiencia · Contraloría</title>
+  <link rel="icon" type="image/svg+xml" href="icono.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="app.css">
+  <link rel="stylesheet" href="extra.css">
+  <script src="vendor/icons.js"></script>
+  <script src="app.js" defer></script>
+  <script src="vendor/alpine-3.14.1.min.js" defer></script>
+</head>
+<body x-data="efi" :class="{'menu-open': menu}">
+
+<div class="boot" x-show="cargando" x-cloak><div class="center"><div class="brand-mark lg pulse">E</div><p>Cargando…</p></div></div>
+<div class="overlay" x-show="sinConexion || cerrada" x-cloak>
+  <div class="overlay-card">
+    <div class="brand-mark lg">E</div>
+    <template x-if="cerrada"><div><h2>Eficiencia se cerró</h2>
+      <p>Ya puedes cerrar esta ventana. Para volver a usarla, abre <b>Eficiencia</b> desde tu Escritorio.</p></div></template>
+    <template x-if="!cerrada"><div><h2>Se perdió la conexión</h2>
+      <p>¿Se cerró Eficiencia? Ábrela desde tu Escritorio.</p>
+      <button class="btn" style="margin-top:14px" @click="location.reload()"><span x-icon="'refresh-cw'"></span>Reintentar</button></div></template>
+  </div>
+</div>
+
+<aside class="sidebar" x-show="!cargando" x-cloak>
+  <div class="sb-head">
+    <a href="#/inicio" class="brand">
+      <div class="brand-mark">E</div>
+      <div><div class="brand-title">Eficiencia</div><div class="brand-sub">Reportes mensuales · Contraloría</div></div>
+    </a>
+  </div>
+  <nav class="nav">
+    <a href="#/inicio" :class="{active: ruta==='inicio'}"><span x-icon="'house'"></span><span class="nav-text">Meses</span></a>
+    <a href="#/avance" :class="{active: ruta==='avance'}"><span x-icon="'timer'"></span><span class="nav-text">Avance</span>
+      <span class="nav-run spin" x-show="enCurso()" x-icon="'loader-circle'"></span></a>
+    <div class="nav-label">Tu espacio</div>
+    <a href="#/conexiones" :class="{active: ruta==='conexiones'}"><span x-icon="'plug-zap'"></span><span class="nav-text">Conexiones</span>
+      <span class="dot" :class="nivelConexiones()"></span></a>
+    <a href="#/ayuda" :class="{active: ruta==='ayuda'}"><span x-icon="'circle-help'"></span><span class="nav-text">Ayuda</span></a>
+  </nav>
+  <div class="sb-foot">
+    <button class="sb-btn" @click="confirmarCierre=true"><span x-icon="'power'"></span>Cerrar Eficiencia</button>
+    <div class="sb-ver" x-show="st" x-text="st ? 'Versión ' + st.version : ''"></div>
+  </div>
+</aside>
+<div class="scrim" x-show="menu" @click="menu=false" x-cloak></div>
+
+<main class="main" x-show="!cargando" x-cloak>
+  <header class="topbar">
+    <button class="icon-btn menu-btn" @click="menu=!menu" aria-label="Menú"><span x-icon="'layout-grid'"></span></button>
+    <div class="crumbs" x-text="titulo()"></div>
+    <div class="topbar-right">
+      <a class="btn sm" x-show="st && st.sheet" :href="st && st.sheet" target="_blank"><span x-icon="'file-spreadsheet'"></span>Abrir el Sheet</a>
+      <button class="job-pill" x-show="enCurso()" @click="ir('avance')" x-cloak>
+        <span class="spin" x-icon="'loader-circle'"></span>
+        <span x-text="fase==='esperando_si' ? 'Esperando tu «sí»' : 'Trabajando en ' + nombreMes(mesEnCurso)"></span>
+      </button>
+    </div>
+  </header>
+
+  <div class="page">
+
+  <!-- ─────────── MESES ─────────── -->
+  <template x-if="st && ruta==='inicio'">
+    <section class="stack">
+      <div class="hero">
+        <div style="position:relative; z-index:1">
+          <div class="eyebrow" x-text="saludo()"></div>
+          <template x-if="problemas()"><div>
+            <h1>Antes de empezar, conecta lo que falta</h1>
+            <p>Es una sola vez. Después la app entra sola.</p>
+            <button class="btn gold lg" @click="ir('conexiones')"><span x-icon="'plug-zap'"></span>Ir a Conexiones</button>
+          </div></template>
+          <template x-if="!problemas() && enCurso()"><div>
+            <h1 x-text="'Trabajando en ' + nombreMes(mesEnCurso)"></h1>
+            <p>Puedes seguir con lo tuyo. Aquí te avisamos cuando termine.</p>
+            <button class="btn gold lg" @click="ir('avance')"><span x-icon="'timer'"></span>Ver el avance</button>
+          </div></template>
+          <template x-if="!problemas() && !enCurso() && sugerido() && !sugerido().generado"><div>
+            <h1 x-text="nombreMes(st.sugerido) + ' ya cerró'"></h1>
+            <p>Un clic: bajamos del CRM lo del cierre, armamos el reporte, lo publicamos en tu Sheet y te dejamos el
+              Excel con tu formato. Antes de descargar te decimos cuánto va a tardar.</p>
+            <button class="btn gold lg" @click="generar(st.sugerido)"><span x-icon="'play'"></span>Generar <span x-text="nombreMes(st.sugerido)"></span></button>
+          </div></template>
+          <template x-if="!problemas() && !enCurso() && (!sugerido() || sugerido().generado)"><div>
+            <h1 x-text="nombreMes(st.sugerido) + ' ya está generado'"></h1>
+            <p>Si cambiaste algo en el Sheet (excepciones o montos de Pendientes), presiona <b>Regenerar</b>: se vuelve a
+              armar con la misma foto, sin descargar nada.</p>
+            <div class="row">
+              <button class="btn gold lg" @click="regenerar(st.sugerido)"><span x-icon="'refresh-cw'"></span>Regenerar</button>
+              <button class="btn light" @click="abrirExcel(st.sugerido)"><span x-icon="'file-spreadsheet'"></span>Abrir el Excel</button>
+            </div>
+          </div></template>
+        </div>
+        <div class="hero-side">
+          <div class="hs-label">Cómo funciona</div>
+          <ol class="mini-pasos">
+            <li><b>Generar</b> toma la foto del cierre (una vez por mes).</li>
+            <li>Revisas en el <b>Sheet</b>. Lo que no te cuadre va en <b>Excepciones</b>, con su razón.</li>
+            <li><b>Regenerar</b> aplica tus cambios. No descarga nada.</li>
+            <li>Subes el <b>Excel</b> al servidor, como siempre.</li>
+          </ol>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h3><span x-icon="'calendar'"></span>Meses</h3>
+          <div class="row">
+            <select class="input" x-model="otroMes"><template x-for="m in mesesElegibles()" :key="m"><option :value="m" x-text="nombreMes(m)"></option></template></select>
+            <button class="btn sm" :disabled="enCurso() || problemas()" @click="generar(otroMes)"><span x-icon="'play'"></span>Generar otro mes</button>
+            <button class="btn sm" @click="abrir('reportes')"><span x-icon="'folder-open'"></span>Carpeta de Excel</button>
+          </div></div>
+        <div style="overflow-x:auto"><table class="tabla">
+          <thead><tr><th>Mes</th><th>Foto del cierre</th><th class="right">Asesores sí / no / no aplica</th>
+            <th class="right">Monto comisionable</th><th class="right">Lotes pendientes</th><th></th></tr></thead>
+          <tbody><template x-for="m in meses" :key="m.clave"><tr>
+            <td><b x-text="m.nombre"></b>
+              <div class="muted sm" x-show="m.avisos && m.avisos.length" x-text="m.avisos.length + ' aviso(s)'" :title="(m.avisos||[]).join('\n')"></div></td>
+            <td class="muted sm" x-text="m.foto ? fecha(m.foto) : 'sin generar'"></td>
+            <td class="right" x-text="m.asesores ? [m.asesores['SÍ']||0, m.asesores['NO']||0, m.asesores['NO APLICA']||0].join(' / ') : '—'"></td>
+            <td class="right" x-text="m.monto != null ? dinero(m.monto) : '—'"></td>
+            <td class="right"><span class="badge" :class="m.pendientes ? 'warn' : 'ok'" x-show="m.generado" x-text="m.pendientes || 0"></span></td>
+            <td class="right nowrap">
+              <template x-if="m.generado"><span class="row" style="justify-content:flex-end">
+                <button class="btn sm" :disabled="enCurso()" @click="regenerar(m.clave)" title="Aplica lo del Sheet; no descarga"><span x-icon="'refresh-cw'"></span>Regenerar</button>
+                <button class="btn sm" x-show="m.excel" @click="abrirExcel(m.clave)"><span x-icon="'file-spreadsheet'"></span>Excel</button>
+              </span></template>
+              <template x-if="!m.generado"><button class="btn sm gold" :disabled="enCurso() || problemas()" @click="generar(m.clave)"><span x-icon="'play'"></span>Generar</button></template>
+            </td>
+          </tr></template></tbody>
+        </table></div>
+      </div>
+    </section>
+  </template>
+
+  <!-- ─────────── AVANCE ─────────── -->
+  <template x-if="st && ruta==='avance'">
+    <section class="stack">
+      <template x-if="fase==='esperando_si' && plan"><div class="card pregunta">
+        <div class="card-head"><h3><span x-icon="'cloud'"></span>Falta bajar esto del CRM</h3></div>
+        <p>Para <b x-text="nombreMes(mesEnCurso)"></b> se necesitan <b x-text="fmt(plan.peticiones)"></b> peticiones,
+          unos <b x-text="duracion(plan.minutos)"></b>. Se piden de una en una, sin saturar el servidor. Puedes dejarla
+          trabajando: la computadora no se duerme mientras tanto.</p>
+        <table class="costo"><template x-for="p in plan.pasos" :key="p.titulo">
+          <tr><td x-text="p.titulo"></td><td x-text="p.costo"></td></tr></template></table>
+        <div class="row" style="margin-top:12px">
+          <button class="btn gold lg" @click="confirmar(true)"><span x-icon="'play'"></span>Sí, descargar</button>
+          <button class="btn" @click="confirmar(false)"><span x-icon="'x'"></span>Ahora no</button>
+        </div>
+      </div></template>
+
+      <div class="card">
+        <div class="card-head"><h3><span x-icon="'list-checks'"></span><span x-text="mesEnCurso ? nombreMes(mesEnCurso) : 'Sin corrida todavía'"></span></h3>
+          <span class="badge" :class="{ok: fase==='fin' && !error, bad: error, warn: enCurso()}" x-text="textoFase()"></span></div>
+        <template x-if="!eventos.length"><p class="muted">Cuando generes o regeneres un mes, aquí verás cada paso.</p></template>
+        <ul class="steps" x-show="eventos.length">
+          <template x-for="[k, nombre, icono] in PASOS" :key="k"><template x-if="pasos[k]">
+            <li class="step" :class="pasos[k].estado">
+              <div class="step-ic" :class="{spin: pasos[k].estado==='inicio'}"><span x-icon="iconoPaso(pasos[k].estado, icono)"></span></div>
+              <div><div class="step-t" x-text="nombre"></div><div class="step-m" x-text="pasos[k].mensaje"></div></div>
+            </li></template></template>
+        </ul>
+        <template x-if="final"><div class="note" :class="error ? 'bad' : 'ok'" style="margin-top:14px">
+          <span x-icon="error ? 'circle-x' : 'circle-check'"></span>
+          <div style="flex:1"><b x-text="final.mensaje"></b>
+            <div class="row" style="margin-top:10px" x-show="!error">
+              <a class="btn sm gold" x-show="final.url" :href="final.url" target="_blank"><span x-icon="'external-link'"></span>Abrir el Sheet</a>
+              <button class="btn sm" @click="abrirExcel(mesEnCurso)"><span x-icon="'file-spreadsheet'"></span>Abrir el Excel</button>
+            </div>
+            <div class="row" style="margin-top:10px" x-show="error">
+              <button class="btn sm" x-show="final.sistema" @click="ir('conexiones')"><span x-icon="'plug-zap'"></span>Revisar conexiones</button>
+              <button class="btn sm" @click="mandarError()"><span x-icon="'shield-alert'"></span>Preparar error para Ayrton</button>
+            </div>
+          </div>
+        </div></template>
+        <details style="margin-top:14px" x-show="log.length"><summary class="muted sm">Detalle técnico</summary>
+          <div class="log" x-text="log.join('\n')"></div></details>
+      </div>
+    </section>
+  </template>
+
+  <!-- ─────────── CONEXIONES ─────────── -->
+  <template x-if="st && ruta==='conexiones'">
+    <section class="stack">
+      <div class="card">
+        <div class="card-head"><h3><span x-icon="'plug-zap'"></span>Conexiones</h3>
+          <button class="btn sm" @click="refrescar(true)"><span x-icon="'refresh-cw'"></span>Revisar otra vez</button></div>
+        <template x-for="c in st.conexiones" :key="c.id"><div class="conn">
+          <div class="conn-ic" :class="c.nivel"><span x-icon="c.id==='google' ? 'cloud' : 'database'"></span></div>
+          <div><b x-text="c.nombre"></b> <span class="badge" :class="c.nivel" x-text="c.texto"></span>
+            <div class="muted sm" x-text="c.para"></div></div>
+          <div>
+            <button class="btn sm gold" x-show="c.id==='google' && c.nivel!=='ok'" @click="conectarGoogle()"><span x-icon="'log-in'"></span>Conectar Google</button>
+          </div>
+        </div></template>
+      </div>
+      <div class="card">
+        <div class="card-head"><h3><span x-icon="'user'"></span>Tu usuario del CRM</h3></div>
+        <p class="muted sm" style="margin-bottom:12px">Es el mismo usuario y contraseña con que entras al CRM. Sirve para el CRM Terrenos y
+          el CRM Casas. Se guarda solo en esta computadora; con él la app entra sola cuando la sesión vence.</p>
+        <div class="row">
+          <input class="input grow" placeholder="usuario" autocomplete="off" x-model="crm.usuario">
+          <input class="input grow" type="password" :placeholder="st.usuario_crm ? 'contraseña (vacía = la misma)' : 'contraseña'" autocomplete="new-password" x-model="crm.clave" @keydown.enter="guardarCrm()">
+          <button class="btn gold" @click="guardarCrm()"><span x-icon="'check'"></span>Guardar</button>
+        </div>
+      </div>
+      <div class="note warn" x-show="st.faltan && st.faltan.length"><span x-icon="'triangle-alert'"></span>
+        <div>Falta configurar en esta computadora: <b x-text="(st.faltan||[]).join(', ')"></b>. Esto lo deja listo Ayrton al instalar.</div></div>
+    </section>
+  </template>
+
+  <!-- ─────────── AYUDA ─────────── -->
+  <template x-if="st && ruta==='ayuda'">
+    <section class="stack">
+      <div class="card faq">
+        <h3>¿Qué hace «Generar»?</h3>
+        <p>Baja del CRM la lista de usuarios y las ventas del cierre (unos segundos), calcula qué más falta (historial de
+          los usuarios que cambiaron, corridas de los lotes sin monto) y te pregunta antes de descargarlo. Después congela
+          la <b>foto del mes</b>, arma el reporte, lo publica en el Sheet y deja el Excel en tu carpeta de reportes.</p>
+        <h3>¿Y «Regenerar»?</h3>
+        <p>Vuelve a armar el mes con la misma foto y lo que hayas cambiado en el Sheet. No descarga nada y tarda segundos.
+          Úsalo cada vez que agregues una excepción o captures un monto en Pendientes.</p>
+        <h3>Excepciones</h3>
+        <p>En la pestaña <b>Excepciones</b> del Sheet. Cada una necesita <b>razón</b>; sin razón no se aplica.
+          <b>Excluir del reporte</b> (no sale como «sin ventas»), <b>No aplica</b>, <b>Sí aplica</b> (por usuario),
+          <b>Agregar lote al mes</b> y <b>Quitar lote del mes</b> (por lote). Mes vacío = todos los meses.</p>
+        <h3>Montos pendientes</h3>
+        <p>Si una venta viva no tiene corrida en el CRM, su monto sale <b>vacío y en amarillo</b> (nunca en 0). Si consigues
+          el monto, escríbelo en la pestaña <b>Pendientes</b> con su fuente y presiona Regenerar.</p>
+        <h3>¿Algo falló?</h3>
+        <p>En Avance, «Preparar error para Ayrton» deja un .zip en tu Escritorio con el registro de hoy (sin datos del
+          reporte). Mándaselo.</p>
+      </div>
+    </section>
+  </template>
+
+  </div>
+</main>
+
+<div class="modal-bg" x-show="confirmarCierre" x-cloak @click.self="confirmarCierre=false">
+  <div class="modal"><h3>¿Cerrar Eficiencia?</h3>
+    <p class="muted" style="margin:8px 0 16px">Puedes volver a abrirla desde tu Escritorio.</p>
+    <div class="row"><button class="btn gold" @click="apagar()"><span x-icon="'power'"></span>Cerrar</button>
+      <button class="btn" @click="confirmarCierre=false">Cancelar</button></div></div>
+</div>
+<div class="toasts"><template x-for="t in toasts" :key="t.id"><div class="toast" :class="{bad: t.malo}" x-text="t.texto"></div></template></div>
+</body>
+</html>
