@@ -11,6 +11,7 @@
  *   - Validar expediente         : sube el PDF del contrato, revisa montos/fechas/datos contra el
  *                                  plan de ventas y registra VALIDADO o RECHAZO (con motivo).
  *   - Revisar registro           : busca inconsistencias en EXPEDIENTES / RECHAZOS.
+ *   - Copiar chips y formato     : deja las filas de abajo con los mismos chips (color y forma) que la fila seleccionada.
  *   - Cargar planes de ventas    : lee el PDF mensual de planes y lo guarda en la pestana PLANES.
  *
  * Los PDF y el export se leen dentro de la ventana (navegador); no se guardan en la hoja.
@@ -43,6 +44,7 @@ function onOpen() {
     .addItem('Actualizar consulta de tomas (pendientes y vacias)', 'actualizarConsultaTomas')
     .addItem('Actualizar consulta de tomas (todo el registro)', 'actualizarConsultaTodo')
     .addSeparator()
+    .addItem('Copiar chips y formato de la fila seleccionada hacia abajo', 'copiarChipsAbajo')
     .addItem('Cargar planes de ventas (PDF)', 'abrirPlanes')
     .addItem('Agregar columnas de consulta de toma (una sola vez)', 'agregarColumnasConsulta')
     .addToUi();
@@ -92,7 +94,7 @@ function escribirConsulta_(sh, cols, filas, refs, mapa) {
   bloques.forEach(function (b) {
     var vals = refs.slice(b[0], b[1]).map(function (r) { return valoresConsulta(mapa, r); });
     cols.forEach(function (col, k) {
-      sh.getRange(filas[b[0]], col, vals.length, 1).setValues(vals.map(function (v) { return [v[k]]; }));
+      sh.getRange(filas[b[0]], col, vals.length, 1).clearDataValidations().setValues(vals.map(function (v) { return [v[k]]; }));
     });
     sh.getRange(filas[b[0]], cols[2], vals.length, 1).setNumberFormat(CONFIG.FORMATO_FECHA);
   });
@@ -161,7 +163,7 @@ function onEdit(e) {
     var refs = sh.getRange(rg.getRow(), R.REF, rg.getNumRows(), 1).getValues();
     refs.forEach(function (r, k) {
       var vals = txt_(r[0]) ? consultarToma_(e.source, r[0]) : ['', '', ''];
-      cols.forEach(function (c, j) { sh.getRange(rg.getRow() + k, c).setValue(vals[j]); });
+      cols.forEach(function (c, j) { sh.getRange(rg.getRow() + k, c).clearDataValidations().setValue(vals[j]); });
       sh.getRange(rg.getRow() + k, cols[2]).setNumberFormat(CONFIG.FORMATO_FECHA);
     });
   } catch (err) { /* nunca bloquear la edicion */ }
@@ -206,18 +208,64 @@ function datosIniciales() {
            permitidos: nombresPermitidos_(sh, ultima) };
 }
 
-/** Nombres de la lista desplegable (validacion de datos) de la columna ASIGNACION; [] si no tiene lista. */
+/**
+ * Nombres de la lista desplegable de la columna ASIGNACION; [] si no tiene lista. Manda la lista de la primera
+ * fila libre; se agregan los nombres que solo esten en celdas recientes (personas agregadas desde la ruleta).
+ */
 function nombresPermitidos_(sh, ultima) {
-  var filas = [ultima + 1, ultima, Math.max(2, ultima - 1)];
-  for (var i = 0; i < filas.length; i++) {
-    var dv = sh.getRange(filas[i], R.ASIGNACION).getDataValidation();
-    if (!dv) continue;
-    var tipo = dv.getCriteriaType(), args = dv.getCriteriaValues();
-    if (tipo === SpreadsheetApp.DataValidationCriteria.VALUE_IN_LIST) return args[0].map(String);
-    if (tipo === SpreadsheetApp.DataValidationCriteria.VALUE_IN_RANGE)
-      return args[0].getValues().map(function (r) { return txt_(r[0]); }).filter(String);
+  var ini = Math.max(2, ultima - 299), n = Math.min(ultima + 1, sh.getMaxRows()) - ini + 1;
+  var dvs = sh.getRange(ini, R.ASIGNACION, n, 1).getDataValidations(), out = [], vistos = {};
+  for (var i = dvs.length - 1; i >= 0; i--) {
+    (opcionesLista_(dvs[i][0]) || []).forEach(function (x) { var k = norm_(x); if (k && !vistos[k]) { vistos[k] = 1; out.push(x); } });
   }
-  return [];
+  return out;
+}
+
+/** Opciones de una lista desplegable (validacion de datos), o null si la celda no tiene lista. */
+function opcionesLista_(dv) {
+  if (!dv) return null;
+  var tipo = dv.getCriteriaType(), args = dv.getCriteriaValues(), DVC = SpreadsheetApp.DataValidationCriteria;
+  if (tipo === DVC.VALUE_IN_LIST) return args[0].map(String);
+  if (tipo === DVC.VALUE_IN_RANGE) return args[0].getValues().map(function (r) { return txt_(r[0]); }).filter(String);
+  return null;
+}
+
+/**
+ * Deja los valores listos para escribirse en celdas con lista, SIN rehacer la lista de toda la columna: los chips
+ * (color y forma) solo se ponen desde la pantalla de Google, y una lista creada por codigo los pierde.
+ *  - Si el valor esta en la lista con otro espacio/acento, usa el de la lista (asi toma su color).
+ *  - Si no esta (persona nueva), agrega la opcion solo en esa celda.
+ */
+function ajustarACeldas_(sh, fila, col, valores) {
+  var dvs = sh.getRange(fila, col, valores.length, 1).getDataValidations();
+  return valores.map(function (v, i) {
+    var ops = opcionesLista_(dvs[i][0]);
+    if (!ops || !txt_(v) || ops.indexOf(String(v)) >= 0) return v;
+    for (var k = 0; k < ops.length; k++) if (norm_(ops[k]) === norm_(v)) return ops[k];
+    sh.getRange(fila + i, col).setDataValidation(dvs[i][0].copy().requireValueInList(ops.concat([String(v)]), true).build());
+    return v;
+  });
+}
+
+/** Si la hoja ya no tiene filas libres agrega mas (heredan formato y chips de la ultima). */
+function asegurarFilas_(sh, hasta) {
+  var max = sh.getMaxRows();
+  if (hasta > max) sh.insertRowsAfter(max, hasta - max + 200);
+}
+
+/** Menu: copia formato y listas (chips) de la fila seleccionada a todas las de abajo. No toca los datos. */
+function copiarChipsAbajo() {
+  var ui = SpreadsheetApp.getUi(), sh = SpreadsheetApp.getActiveSheet(), hoja = sh.getName();
+  var columnas = hoja === CONFIG.HOJA_EXPEDIENTES ? CONFIG.COLUMNAS_REGISTRO : hoja === CONFIG.HOJA_RECHAZOS ? 14 : 0;
+  var fila = sh.getActiveRange().getRow(), max = sh.getMaxRows();
+  if (!columnas || fila < 2 || fila >= max) { ui.alert('Ponte en una fila de EXPEDIENTES o RECHAZOS que se vea bien (con sus chips de color) y vuelve a intentar.'); return; }
+  var ok = ui.alert('Copiar chips y formato', 'Las filas ' + (fila + 1) + ' a ' + max + ' de ' + hoja + ' van a quedar con los mismos chips y formato que la fila ' + fila +
+    '.\n\nLos datos no cambian. ¿La fila ' + fila + ' se ve bien?', ui.ButtonSet.OK_CANCEL);
+  if (ok !== ui.Button.OK) return;
+  var T = SpreadsheetApp.CopyPasteType, origen = sh.getRange(fila, 1, 1, columnas), destino = sh.getRange(fila + 1, 1, max - fila, columnas);
+  origen.copyTo(destino, T.PASTE_FORMAT, false);
+  origen.copyTo(destino, T.PASTE_DATA_VALIDATION, false);
+  SpreadsheetApp.getActive().toast('Listo: filas ' + (fila + 1) + ' a ' + max + '.', 'Chips y formato', 6);
 }
 
 /**
@@ -244,27 +292,18 @@ function ajustarAPermitidos_(nombres, permitidos) {
   return { nombres: out, nuevos: nuevos };
 }
 
-/** Agrega nombres a la lista desplegable de la columna ASIGNACION (en todas las celdas que tienen esa lista). */
+/**
+ * Si la lista de ASIGNACION sale de un rango, escribe ahi los nombres nuevos. Si es una lista fija no se rehace
+ * (se perderian los colores de los chips): ajustarACeldas_ agrega el nombre solo en las celdas que lo usan.
+ */
 function agregarALista_(sh, ultima, nuevos) {
-  var DVC = SpreadsheetApp.DataValidationCriteria, dv = null;
-  [ultima + 1, ultima, Math.max(2, ultima - 1)].forEach(function (f) { if (!dv) dv = sh.getRange(f, R.ASIGNACION).getDataValidation(); });
-  if (!dv) return;
-  var tipo = dv.getCriteriaType(), args = dv.getCriteriaValues();
-  if (tipo === DVC.VALUE_IN_LIST) {
-    var regla = dv.copy().requireValueInList(args[0].concat(nuevos), args[1] !== false).build();
-    var rng = sh.getRange(2, R.ASIGNACION, sh.getMaxRows() - 1, 1), dvs = rng.getDataValidations(), ini = -1;
-    for (var i = 0; i <= dvs.length; i++) {
-      var tiene = i < dvs.length && dvs[i][0] && dvs[i][0].getCriteriaType() === DVC.VALUE_IN_LIST;
-      if (tiene && ini < 0) ini = i;
-      if (!tiene && ini >= 0) { sh.getRange(2 + ini, R.ASIGNACION, i - ini, 1).setDataValidation(regla); ini = -1; }
-    }
-  } else if (tipo === DVC.VALUE_IN_RANGE) {   // la lista sale de un rango: se escriben en sus celdas vacias
-    var src = args[0], vals = src.getValues(), libres = [];
-    for (var r = 0; r < vals.length; r++) if (!txt_(vals[r][0])) libres.push(r);
-    if (libres.length < nuevos.length) throw new Error('La lista de nombres sale del rango ' + src.getSheet().getName() + '!' + src.getA1Notation() +
-      ' y ya no tiene espacio. Agrega ahi los nombres nuevos (o amplia el rango en Datos > Validacion de datos) y vuelve a intentar.');
-    nuevos.forEach(function (n, k) { src.getCell(libres[k] + 1, 1).setValue(n); });
-  }
+  var dv = sh.getRange(Math.min(ultima + 1, sh.getMaxRows()), R.ASIGNACION).getDataValidation();
+  if (!dv || dv.getCriteriaType() !== SpreadsheetApp.DataValidationCriteria.VALUE_IN_RANGE) return;
+  var src = dv.getCriteriaValues()[0], vals = src.getValues(), libres = [];
+  for (var r = 0; r < vals.length; r++) if (!txt_(vals[r][0])) libres.push(r);
+  if (libres.length < nuevos.length) throw new Error('La lista de nombres sale del rango ' + src.getSheet().getName() + '!' + src.getA1Notation() +
+    ' y ya no tiene espacio. Agrega ahi los nombres nuevos (o amplia el rango en Datos > Validacion de datos) y vuelve a intentar.');
+  nuevos.forEach(function (n, k) { src.getCell(libres[k] + 1, 1).setValue(n); });
 }
 
 /**
@@ -308,7 +347,8 @@ function procesarExport(payload, op, escribir) {
     var inicio = Math.max(0, nombres.indexOf(props.getProperty('RULETA_SIGUIENTE') || ''));
 
     var res = calcularAsignacion(exportVals, expedientes, rechazos, concentrado,
-                                 { hoy: hoyDia_(), asignar: nombres, inicio: inicio, corte: corte });
+                                 { hoy: hoyDia_(), asignar: nombres, inicio: inicio, corte: corte,
+                                   elegidos: escribir ? op.elegidos : undefined, repetir: op.repetir });
     if (res.error) throw new Error(res.error);
     if (escribir && nombres.length) {
       props.setProperty('RULETA_NOMBRES', nombres.join('\n'));
@@ -318,6 +358,11 @@ function procesarExport(payload, op, escribir) {
     var n = res.filasNuevas.length;
     if (escribir && n) {
       var fila0 = ultimaExp + 1;
+      asegurarFilas_(shExp, fila0 + n - 1);
+      [R.ASIGNACION, R.SEDE].forEach(function (col) {
+        ajustarACeldas_(shExp, fila0, col, res.filasNuevas.map(function (f) { return f[col - 1]; }))
+          .forEach(function (x, i) { res.filasNuevas[i][col - 1] = x; });
+      });
       shExp.getRange(fila0, 1, n, CONFIG.COLUMNAS_REGISTRO).setValues(res.filasNuevas);
       shExp.getRange(fila0, R.FECHA_ASIG, n, 2).setNumberFormat(CONFIG.FORMATO_FECHA);
       shExp.getRange(fila0, R.CORTE, n, 1).setNumberFormat(CONFIG.FORMATO_FECHA);
@@ -345,11 +390,13 @@ function procesarExport(payload, op, escribir) {
       pendientes: res.pendientes.map(function (p) {
         return { lote: p.lote, ref: String(p.ref), movimiento: p.movimiento,
                  fechaEstatus: esFecha_(p.fechaEstatus) ? fechaHoraTxt_(p.fechaEstatus) : '',
-                 estado: p.filaAsignada ? 'Ya asignado (fila ' + p.filaAsignada + ')' : 'NUEVO -> fila ' + (filaDestino++),
-                 nuevo: !p.filaAsignada, asignadoA: p.asignadoA || '', avisos: p.avisos };
+                 estado: p.va ? 'Se agrega en la fila ' + (filaDestino++)
+                       : p.filaAsignada ? 'Ya ' + (p.estatusYa && p.estatusYa !== 'PENDIENTE' ? p.estatusYa : 'asignado') + ' (fila ' + p.filaAsignada + ')' : '',
+                 idx: p.idx, va: p.va, cliente: p.cliente, gerente: p.gerente, nuevo: !p.filaAsignada, asignadoA: p.asignadoA || '', avisos: p.avisos };
       }),
       revisar: res.revisar.map(function (r) { return { lote: r.lote, ref: String(r.ref), ubicacion: r.ubicacion, enRegistro: r.enRegistro }; }),
-      nuevos: n, yaAsignados: res.yaAsignados
+      nuevos: n, yaAsignados: res.yaAsignados,
+      omitidos: escribir && op.elegidos ? op.elegidos.length - n : 0   // otra persona los asigno mientras la ventana estaba abierta
     };
   } finally {
     if (escribir) lock.releaseLock();
@@ -398,7 +445,10 @@ function hoyDia_() { var d = new Date(); return new Date(d.getFullYear(), d.getM
  * @param expedientes  EXPEDIENTES A:Q (fila 0 = encabezados)
  * @param rechazos     RECHAZOS A:O
  * @param concentrado  CONCENTRADO (encabezados en las primeras filas; se detectan por nombre)
- * @param op           {hoy: Date, asignar: string, corte: Date|null}
+ * @param op           {hoy: Date, asignar: string, corte: Date|null, elegidos: number[]|undefined, repetir: number[]|undefined}
+ *   Se devuelven TODOS los pendientes (mismo filtro y mismo orden que la macro original). De esos se asignan los
+ *   'elegidos' (renglones del export marcados en la ventana); sin 'elegidos', los que todavia no estan en el registro.
+ *   'repetir' = los que ya estaban en el registro y la persona marco a proposito para agregarlos otra vez.
  */
 function calcularAsignacion(exportVals, expedientes, rechazos, concentrado, op) {
   var enc = exportVals[0].map(norm_);
@@ -445,30 +495,33 @@ function calcularAsignacion(exportVals, expedientes, rechazos, concentrado, op) 
   for (i = 1; i < exportVals.length; i++) {
     var x = exportVals[i];
     var ref = normRef_(x[X.ref]);
-    if (!ref) continue;
+    if (!ref && !txt_(x[X.viv])) continue;          // renglon vacio
     var estR = norm_(x[X.estR]);
     var filasRef = porRef[ref] || [];
 
-    if (estR === CONFIG.ESTATUS_VALIDADO_SISTEMA) {
+    if (ref && estR === CONFIG.ESTATUS_VALIDADO_SISTEMA) {
       var tieneVal = filasRef.some(function (n) { return norm_(filaRegistro(n)[R.ESTATUS - 1]) === 'VALIDADO'; });
       if (!tieneVal) revisar.push({ lote: txt_(x[X.viv]), ref: numRef_(ref), ubicacion: X.ubic >= 0 ? txt_(x[X.ubic]) : '',
         enRegistro: filasRef.length ? 'Filas ' + filasRef.join(', ') + ' sin VALIDADO' : 'NO ESTA EN EL REGISTRO' });
     }
-    if (txt_(x[X.firma]) !== CONFIG.FILTRO_FIRMA || estR !== CONFIG.FILTRO_ESTATUS_R) continue;
+    if (norm_(x[X.firma]) !== CONFIG.FILTRO_FIRMA || estR !== CONFIG.FILTRO_ESTATUS_R) continue;
 
     var fEst = x[X.fEst];
-    var filaYa = 0;
+    var esCorreccion = norm_(x[X.mov]).indexOf('CORRECC') === 0;
+    var filaYa = 0, rechazoMismoDia = false;
     for (var j = 0; j < filasRef.length && !filaYa; j++) {
-      var fr = filaRegistro(filasRef[j]);
-      var est = norm_(fr[R.ESTATUS - 1]);
-      if (esFecha_(fr[R.FECHA_ASIG - 1]) && esFecha_(fEst) &&
-          dia_(fr[R.FECHA_ASIG - 1]) >= dia_(fEst) && (est === '' || est === 'PENDIENTE')) filaYa = filasRef[j];
+      var m = yaAtendido_(filaRegistro(filasRef[j]), fEst, esCorreccion);
+      if (m === 'SI') filaYa = filasRef[j];
+      else if (m === 'DUDA') rechazoMismoDia = true;
     }
+    var va = op.elegidos ? op.elegidos.indexOf(i) >= 0 && (!filaYa || (op.repetir || []).indexOf(i) >= 0) : !filaYa;
 
     var viv = txt_(x[X.viv]);
     var avisos = [];
-    if (norm_(x[X.mov]).indexOf('CORRECC') === 0) avisos.push('CORRECCION (regresa despues de rechazo)');
-    var previas = filasRef.filter(function (n) { return n !== filaYa; });
+    if (!ref) avisos.push('SIN REFERENCIA en el export: llenar a mano');
+    if (rechazoMismoDia && !filaYa) avisos.push('Se rechazo el mismo dia de este movimiento: confirma que ya mandaron la correccion');
+    if (esCorreccion) avisos.push('CORRECCION (regresa despues de rechazo)');
+    var previas = filasRef.filter(function (n) { return va || n !== filaYa; });
     if (previas.length) avisos.push('Ya estuvo en EXPEDIENTES: ' + previas.map(function (n) {
       return 'fila ' + n + ' ' + (txt_(filaRegistro(n)[R.ESTATUS - 1]) || 'sin estatus'); }).join(', '));
     if (rech[ref]) avisos.push('Ultimo rechazo (' + fechaTxt_(rech[ref].fecha) + '): ' + (rech[ref].motivo || '(sin motivo capturado en RECHAZOS)'));
@@ -477,12 +530,13 @@ function calcularAsignacion(exportVals, expedientes, rechazos, concentrado, op) 
     if (X.alert >= 0 && txt_(x[X.alert])) avisos.push('Alerta sistema: ' + txt_(x[X.alert]));
     if (X.rel >= 0 && txt_(x[X.rel]) && txt_(x[X.rel]) !== 'Titular lote') avisos.push(txt_(x[X.rel]));
 
-    var pend = { lote: viv, ref: numRef_(ref), movimiento: txt_(x[X.mov]), fechaEstatus: esFecha_(fEst) ? fEst : '',
+    var pend = { idx: i, va: va, cliente: [x[X.nom], x[X.ap], x[X.am]].map(txt_).filter(String).join(' ').toUpperCase(),
+                 gerente: X.ger >= 0 ? txt_(x[X.ger]) : '',
+                 estatusYa: filaYa ? norm_(filaRegistro(filaYa)[R.ESTATUS - 1]) : '', lote: viv, ref: numRef_(ref), movimiento: txt_(x[X.mov]), fechaEstatus: esFecha_(fEst) ? fEst : '',
                  toma: conc[ref] || 'Sin registro', filaAsignada: filaYa, avisos: '' };
 
-    if (filaYa) {
-      yaAsignados++;
-    } else {
+    if (filaYa) yaAsignados++;
+    if (va) {
       var proyecto = viv.indexOf('-') > 0 ? viv.split('-')[0] : '';
       var tc = norm_(x[X.tipoC]);
       var sede = sedesGer[norm_(x[X.ger])] || '';
@@ -502,17 +556,32 @@ function calcularAsignacion(exportVals, expedientes, rechazos, concentrado, op) 
       fila[R.PROYECTO - 1] = proyecto;
       fila[R.CONDOMINIO - 1] = txt_(x[X.cond]);
       fila[R.LOTE - 1] = viv;
-      fila[R.CLIENTE - 1] = [x[X.nom], x[X.ap], x[X.am]].map(txt_).filter(String).join(' ').toUpperCase();
+      fila[R.CLIENTE - 1] = pend.cliente;
       fila[R.GERENTE - 1] = gerentes[norm_(x[X.ger])] || txt_(x[X.ger]).toUpperCase();
       fila[R.SEDE - 1] = sede;
       filasNuevas.push(fila);
     }
     pend.avisos = avisos.join(' | ');
-    if (!filaYa) nuevos.push(pend);
+    if (va) nuevos.push(pend);
     pendientes.push(pend);
   }
   return { pendientes: pendientes, filasNuevas: filasNuevas, nuevos: nuevos, revisar: revisar,
            yaAsignados: yaAsignados, corte: corte, siguiente: turno, mapaToma: mapaToma };
+}
+
+/**
+ * ¿Este renglon del registro ya cubre el movimiento del export? 'SI' / 'NO' / 'DUDA'
+ *  - sin resultado (vacio o PENDIENTE): si se asigno el mismo dia del movimiento o despues.
+ *  - VALIDADO / RECHAZO: si se reviso despues del movimiento (el sistema todavia no lo mueve).
+ *    El mismo dia, un rechazo seguido de una CORRECCION puede ser la correccion nueva: 'DUDA' (se deja como nuevo, con aviso).
+ */
+function yaAtendido_(fr, fEst, esCorreccion) {
+  if (!esFecha_(fr[R.FECHA_ASIG - 1]) || !esFecha_(fEst)) return 'NO';
+  var est = norm_(fr[R.ESTATUS - 1]), asig = dia_(fr[R.FECHA_ASIG - 1]), mov = dia_(fEst);
+  if (est === '' || est === 'PENDIENTE') return asig >= mov ? 'SI' : 'NO';
+  var rev = esFecha_(fr[R.FECHA_REV - 1]) ? Math.max(asig, dia_(fr[R.FECHA_REV - 1])) : asig;
+  if (rev < mov) return 'NO';
+  return rev === mov && est === 'RECHAZO' && esCorreccion ? 'DUDA' : 'SI';
 }
 
 // ------------------------------------------------------------------ utilidades puras
@@ -672,13 +741,15 @@ var HTML_SUBIR = String.raw`<!DOCTYPE html><html><head><base target="_top"><meta
  .et.n{background:#e6f4ea;color:#1e6b35} .et.c{background:#fff1d6;color:#8a4b00} .et.g{background:#eee;color:#666}
  .avisos{margin:0;padding-left:16px;color:#8a4b00} .avisos li{margin-bottom:2px}
  .sin{color:#aaa}
+ td.mk,th.mk{width:30px;text-align:center} td.mk input{width:16px;height:16px;cursor:pointer;margin:0}
+ tr.ya td{background:#fafafa} tr.rep td{background:#fff4e5}
  details{margin-top:10px;background:#fff;border:1px solid #e3dbec;border-radius:8px;padding:8px 10px}
  summary{cursor:pointer;font-weight:bold;color:#4b1f6f}
  .pie{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid #e3dbec;padding:10px 16px;display:flex;gap:10px;align-items:center}
  .pie .txt{flex:1;color:#666;font-size:12px}
 </style></head><body><div class="cont">
 <p class="titulo">Asignar expedientes</p>
-<p class="sub">Sube el export del sistema, elige quién recibe hoy y la herramienta reparte los expedientes nuevos por turnos.</p>
+<p class="sub">Sube el export del sistema, elige quién recibe hoy y marca los expedientes que se van a asignar.</p>
 <div id="msg"></div>
 
 <div class="paso" id="paso1">
@@ -702,12 +773,12 @@ var HTML_SUBIR = String.raw`<!DOCTYPE html><html><head><base target="_top"><meta
 <div id="resultado"></div>
 </div>
 <div class="pie">
-  <div class="txt" id="pieTxt">Sube el export para ver los expedientes nuevos.</div>
+  <div class="txt" id="pieTxt">Sube el export para ver los expedientes pendientes.</div>
   <button class="sec" onclick="google.script.host.close()">Cerrar</button>
   <button id="btnAgregar" disabled onclick="agregar()">Asignar</button>
 </div>
 <script>
-var permitOrig = [], ultimoEscribir = false, payload = null, lista = [], sel = [], siguiente = "", nombresNuevos = [], hecho = false, ultimo = null, filtro = "nuevos";
+var permitOrig = [], ultimoEscribir = false, payload = null, lista = [], sel = [], siguiente = "", nombresNuevos = [], hecho = false, ultimo = null, filtro = "todos";
 var COLORES = ["#7030a0","#1f77b4","#e07b00","#2a9d4b","#c0392b","#00838f","#8e5a2b","#d63384","#546e7a","#6d4c41"];
 function msg(t, c){ carga(t, c); var m=document.getElementById("msg"); m.className=c; m.style.display=(t && c!=="info")?"block":"none"; m.innerHTML=t; }
 function esc(s){ return String(s==null?"":s).replace(/[&<>"]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c];}); }
@@ -763,11 +834,12 @@ document.getElementById("otra").addEventListener("keydown", function(ev){ if (ev
 document.getElementById("corte").addEventListener("change", recalcular);
 var reloj = null;
 function recalcular(){ if (!payload || hecho || !ultimo) return; aplicarRuleta(ultimo); pintar(ultimo, false); }
-// Misma regla que el servidor: los nuevos, en orden, por turnos empezando donde se quedo la ruleta.
+// Misma regla que el servidor: los marcados, en orden, por turnos empezando donde se quedo la ruleta.
 function aplicarRuleta(r){
   var ini = Math.max(0, sel.map(norm).indexOf(norm(siguiente))), k = 0;
-  r.pendientes.forEach(function(p){ if (p.nuevo) { p.asignadoA = sel.length ? sel[(ini + k) % sel.length] : ""; k++; } });
-  r.reparto = sel.map(function(n){ return { nombre: n, cuantos: r.pendientes.filter(function(p){ return p.nuevo && p.asignadoA === n; }).length }; });
+  r.pendientes.forEach(function(p){ if (p.va) { p.asignadoA = sel.length ? sel[(ini + k) % sel.length] : ""; k++; } else p.asignadoA = ""; });
+  r.nuevos = k;
+  r.reparto = sel.map(function(n){ return { nombre: n, cuantos: r.pendientes.filter(function(p){ return p.va && p.asignadoA === n; }).length }; });
   r.siguiente = sel.length ? sel[(ini + k) % sel.length] : "";
   r.nombresNuevos = permitOrig.length ? sel.filter(function(n){ return permitOrig.map(norm).indexOf(norm(n)) < 0; }) : [];
   var c = document.getElementById("corte").value.trim(); if (c) r.corte = c;
@@ -802,7 +874,10 @@ function leer(f){
 }
 
 // ---------- servidor
-function opciones(escribir){ return { asignar: sel.join("\n"), corte: document.getElementById("corte").value, agregarNombres: !!escribir && nombresNuevos.length > 0 }; }
+function opciones(escribir){ return { asignar: sel.join("\n"), corte: document.getElementById("corte").value, agregarNombres: !!escribir && nombresNuevos.length > 0,
+  elegidos: escribir ? marcados().map(function(p){ return p.idx; }) : null, repetir: escribir ? repetidos().map(function(p){ return p.idx; }) : null }; }
+function marcados(){ return ultimo ? ultimo.pendientes.filter(function(p){ return p.va; }) : []; }
+function repetidos(){ return marcados().filter(function(p){ return !p.nuevo; }); }   // ya estaban y los marcaron a proposito
 function llamar(escribir){
   msg(escribir ? "Asignando y escribiendo en EXPEDIENTES..." : "Comparando contra el registro (EXPEDIENTES, RECHAZOS y CONCENTRADO)...", "info");
   document.getElementById("btnAgregar").disabled = true;
@@ -813,6 +888,8 @@ function llamar(escribir){
 function agregar(){
   if (!payload || hecho) return;
   if (!sel.length) { msg("Elige al menos una persona en el paso 2.", "warnm"); return; }
+  var rep = repetidos();
+  if (rep.length && !confirm("Estos ya están en EXPEDIENTES y se van a agregar otra vez:\n\n" + rep.map(function(p){ return p.lote; }).join("\n") + "\n\n¿Continuar?")) return;
   if (nombresNuevos.length && !confirm("Estas personas no están en la lista de ASIGNACIÓN y se van a agregar:\n\n" + nombresNuevos.join("\n") + "\n\n¿Están bien escritas?")) return;
   llamar(true);
 }
@@ -822,7 +899,7 @@ function actualizarPie(){
   var n = ultimo ? ultimo.nuevos : 0;
   b.textContent = n ? "Asignar " + n + " expediente" + (n > 1 ? "s" : "") : "Asignar";
   b.disabled = !payload || !ultimo || !n || !sel.length;
-  t.textContent = !payload ? "Sube el export para ver los expedientes nuevos." : !ultimo ? "" : !n ? "No hay expedientes nuevos por asignar." :
+  t.textContent = !payload ? "Sube el export para ver los expedientes pendientes." : !ultimo ? "" : !n ? "No hay expedientes marcados para asignar." :
                   !sel.length ? "Elige a quién se le asigna (paso 2)." : "Revisa la lista y presiona Asignar.";
 }
 
@@ -831,38 +908,40 @@ function mostrar(r, escribir){
   ultimo = r;
   if (escribir) { hecho = true; siguiente = r.siguiente; pintarNombres(); }
   if (escribir) nombresNuevos = []; else aplicarRuleta(r);
-  if (escribir) msg(r.escrito ? "&#10004; Se asignaron <b>" + r.nuevos + "</b> expedientes y se agregaron al final de EXPEDIENTES. Los avisos quedaron como nota en la celda LOTE OOAM." + (r.siguiente ? "<br>La próxima vez la ruleta empieza con <b>" + esc(r.siguiente) + "</b>." : "") : "No habia expedientes nuevos que agregar.", "ok");
+  if (escribir) msg(r.escrito ? "&#10004; Se asignaron <b>" + r.nuevos + "</b> expedientes y se agregaron al final de EXPEDIENTES. Los avisos quedaron como nota en la celda LOTE OOAM." + (r.siguiente ? "<br>La próxima vez la ruleta empieza con <b>" + esc(r.siguiente) + "</b>." : "") : "No se agregó ningún expediente.", "ok");
+  if (escribir && r.omitidos) msg(document.getElementById("msg").innerHTML + "<br><b>" + r.omitidos + "</b> no se agregaron porque otra persona los asignó mientras tenías abierta la ventana.", "warnm");
   else msg("", "");
   ultimoEscribir = escribir; pintar(r, escribir);
 }
 function pintar(r, escribir){
   var nCorr = r.pendientes.filter(function(p){ return p.nuevo && /CORRECC/i.test(p.movimiento); }).length;
   var h = "<div class='tarjetas'>" +
-    tarjeta(r.total, "en el export") + tarjeta(r.pendientes.length, "pendientes") +
-    tarjeta(r.yaAsignados, "ya asignados antes") + tarjeta(r.nuevos, escribir ? "asignados ahora" : "nuevos por asignar", "verde") +
+    tarjeta(r.total, "en el export") + tarjeta(r.pendientes.length, "pendientes en el sistema") +
+    tarjeta(r.yaAsignados, "ya estaban en el registro") + tarjeta(r.nuevos, escribir ? "asignados ahora" : "marcados para asignar", "verde") +
     (nCorr ? tarjeta(nCorr, "son correcciones") : "") + tarjeta(r.corte || "-", "fecha de corte") + "</div>";
   if (r.nombresNuevos && r.nombresNuevos.length) h += "<div class='warnm' style='padding:8px 12px;border-radius:8px;margin-bottom:10px'>" +
-    (escribir ? "Se agregaron a la lista de ASIGNACIÓN: " : "Personas nuevas (se agregan a la lista de ASIGNACIÓN al asignar): ") + "<b>" + r.nombresNuevos.map(esc).join(", ") + "</b></div>";
+    (escribir ? "Se agregaron a la lista de ASIGNACIÓN: " : "Personas nuevas (se agregan a la lista de ASIGNACIÓN al asignar): ") + "<b>" + r.nombresNuevos.map(esc).join(", ") + "</b>" +
+    "<br><small>Su chip sale sin color. Para dárselo: clic en la celda &gt; lápiz (Editar) del menú desplegable &gt; elige el color.</small></div>";
   if (r.nuevos && r.reparto.length) {
     h += "<div class='reparto'>";
     r.reparto.forEach(function(x){ h += "<span class='persona'><span class='bola' style='background:" + color(x.nombre) + "'>" + inicial(x.nombre) + "</span>" + esc(x.nombre) + " <b>" + x.cuantos + "</b></span>"; });
     h += "</div>";
   }
   var nNuevos = r.pendientes.filter(function(p){ return p.nuevo; }).length, nYa = r.pendientes.length - nNuevos;
-  if (!nNuevos && filtro === "nuevos") filtro = "todos";
-  h += "<div class='tabs'><span class='tab" + (filtro === "nuevos" ? " act" : "") + "' data-f='nuevos'>Nuevos (" + nNuevos + ")</span>" +
-       "<span class='tab" + (filtro === "ya" ? " act" : "") + "' data-f='ya'>Ya asignados (" + nYa + ")</span>" +
-       "<span class='tab" + (filtro === "todos" ? " act" : "") + "' data-f='todos'>Todos (" + r.pendientes.length + ")</span></div>";
-  h += "<div class='caja'><table><tr><th>Lote</th><th>Para</th><th>Tipo</th><th>Fecha estatus</th><th>Avisos</th></tr>";
+  h += "<div class='tabs'><span class='tab" + (filtro === "todos" ? " act" : "") + "' data-f='todos'>Todos los pendientes (" + r.pendientes.length + ")</span>" +
+       "<span class='tab" + (filtro === "nuevos" ? " act" : "") + "' data-f='nuevos'>Solo nuevos (" + nNuevos + ")</span>" +
+       "<span class='tab" + (filtro === "ya" ? " act" : "") + "' data-f='ya'>Solo los que ya estaban (" + nYa + ")</span></div>";
+  h += "<div class='caja'><table><tr><th class='mk'>&#10003;</th><th>Lote</th><th>Cliente / Gerente</th><th>Para</th><th>Tipo</th><th>Fecha estatus</th><th>Avisos</th></tr>";
   var filas = r.pendientes.filter(function(p){ return filtro === "todos" || (filtro === "nuevos" ? p.nuevo : !p.nuevo); });
   filas.forEach(function(p){
-    var para = p.nuevo ? (p.asignadoA ? "<span class='persona' style='border:0;padding:0'><span class='bola' style='background:" + color(p.asignadoA) + "'>" + inicial(p.asignadoA) + "</span>" + esc(p.asignadoA) + "</span>" : "<span class='sin'>sin asignar</span>")
-                       : "<span class='et g'>" + esc(p.estado) + "</span>";
+    var para = p.va ? (p.asignadoA ? "<span class='persona' style='border:0;padding:0'><span class='bola' style='background:" + color(p.asignadoA) + "'>" + inicial(p.asignadoA) + "</span>" + esc(p.asignadoA) + "</span>" : "<span class='sin'>sin asignar</span>")
+                       : p.nuevo ? "<span class='sin'>no se asigna</span>" : "<span class='et g'>" + esc(p.estado) + "</span>";
     var tipo = /CORRECC/i.test(p.movimiento) ? "<span class='et c'>Corrección</span>" : "<span class='et n'>" + esc(p.movimiento || "Nuevo") + "</span>";
     var av = p.avisos.split(" | ").filter(function(a){ return a && !/^CORRECCION \(/.test(a); }).length ? "<ul class='avisos'>" + p.avisos.split(" | ").filter(function(a){ return !/^CORRECCION \(/.test(a); }).map(function(a){ return "<li>" + esc(a) + "</li>"; }).join("") + "</ul>" : "<span class='sin'>Sin avisos</span>";
-    h += "<tr><td><div class='lote'>" + esc(p.lote) + "</div><div class='ref'>ref " + esc(p.ref) + "</div></td><td>" + para + "</td><td>" + tipo + "</td><td>" + esc(p.fechaEstatus) + "</td><td>" + av + "</td></tr>";
+    h += "<tr class='" + (p.nuevo ? "" : p.va ? "rep" : "ya") + "'><td class='mk'><input type='checkbox' data-idx='" + p.idx + "'" + (p.va ? " checked" : "") + (escribir ? " disabled" : "") + "></td>" +
+         "<td><div class='lote'>" + esc(p.lote) + "</div><div class='ref'>ref " + esc(p.ref) + "</div></td><td>" + esc(p.cliente) + "<div class='ref'>" + esc(p.gerente) + "</div></td><td>" + para + "</td><td>" + tipo + "</td><td>" + esc(p.fechaEstatus) + "</td><td>" + av + "</td></tr>";
   });
-  if (!filas.length) h += "<tr><td colspan='5' class='sin' style='text-align:center;padding:14px'>Nada en esta lista.</td></tr>";
+  if (!filas.length) h += "<tr><td colspan='7' class='sin' style='text-align:center;padding:14px'>Nada en esta lista.</td></tr>";
   h += "</table></div>";
   if (r.revisar.length) {
     h += "<details><summary>" + r.revisar.length + " lote(s) validados en el sistema que NO dicen VALIDADO en el registro</summary>" +
@@ -874,6 +953,12 @@ function pintar(r, escribir){
   actualizarPie();
 }
 function tarjeta(n, t, cls){ return "<div class='tarjeta " + (cls || "") + "'><div class='n'>" + esc(n) + "</div><div class='t'>" + esc(t) + "</div></div>"; }
+document.getElementById("resultado").addEventListener("change", function(ev){
+  var k = ev.target.getAttribute("data-idx"); if (k === null || !ultimo || hecho) return;
+  ultimo.pendientes.forEach(function(p){ if (p.idx === +k) p.va = ev.target.checked; });
+  var y = document.querySelector("#resultado .caja").scrollTop;
+  recalcular(); document.querySelector("#resultado .caja").scrollTop = y;
+});
 document.getElementById("resultado").addEventListener("click", function(ev){
   var t = ev.target.closest(".tab"); if (!t || !ultimo) return;
   filtro = t.getAttribute("data-f"); pintar(ultimo, ultimoEscribir);
@@ -911,7 +996,7 @@ function infoFila_(sh, fila) {
            proyecto: txt_(v[R.PROYECTO - 1]), condominio: txt_(v[R.CONDOMINIO - 1]), estatus: txt_(v[R.ESTATUS - 1]),
            asignacion: txt_(v[R.ASIGNACION - 1]), gerente: txt_(v[R.GERENTE - 1]), sede: txt_(v[R.SEDE - 1]),
            fechaContrato: esFecha_(v[R.FECHA_CONTRATO - 1]) ? fechaTxt_(v[R.FECHA_CONTRATO - 1]) : '',
-           precioNeto: typeof v[R.PRECIO - 1] === 'number' ? v[R.PRECIO - 1] : '' };
+           precioNeto: typeof v[R.PRECIO - 1] === 'number' ? v[R.PRECIO - 1] : '', memorial: txt_(v[R.MEMORIAL - 1]) };
 }
 
 /** Recibe el texto del contrato (y opcionalmente las paginas del expediente) y devuelve la revision. */
@@ -939,8 +1024,10 @@ function validarContratoServidor(texto, filaSeleccionada, paginasExpediente, pag
   var info = infoFila_(sh, fila);
   var planes = leerPlanesHoja_(ss);
   var rev = validarContrato(c, info, planes, hoyDia_());
+  var fol = [], ex = null;
   if (paginasContrato && paginasContrato.length) {   // folio y codigo al margen: van despues del punto 'Lote'
-    var fol = revisarFoliosContrato_(paginasContrato, c), pos = 0;
+    var pos = 0;
+    fol = revisarFoliosContrato_(paginasContrato, c);
     rev.checks.forEach(function (k, i) { if (k.titulo === 'Lote') pos = i + 1; });
     Array.prototype.splice.apply(rev.checks, [pos, 0].concat(fol));
     fol.filter(function (k) { return k.estado === 'error'; }).forEach(function (k) {
@@ -953,27 +1040,30 @@ function validarContratoServidor(texto, filaSeleccionada, paginasExpediente, pag
   rev.checks.splice(3, 0, checkVentaDuplicada(vc, c.propietario));
   var colsC = columnasConsulta_(sh);
   if (colsC) {   // de paso, deja la consulta al dia en la fila
-    colsC.forEach(function (col, k) { sh.getRange(fila, col).setValue(vc[k]); });
+    colsC.forEach(function (col, k) { sh.getRange(fila, col).clearDataValidations().setValue(vc[k]); });
     sh.getRange(fila, colsC[2]).setNumberFormat(CONFIG.FORMATO_FECHA);
   }
   if (candidatas.length > 1) rev.checks.push({ estado: 'info', titulo: 'Historial', detalle: 'Esta referencia aparece en las filas ' + candidatas.join(', ') + ' de EXPEDIENTES.' });
   var manual = rev.manual;
   if (paginasExpediente && paginasExpediente.length) {
-    var ex = analizarExpediente(paginasExpediente, c, info, hoyDia_(), rev.extras);
+    ex = analizarExpediente(paginasExpediente, c, info, hoyDia_(), rev.extras);
     conciliarDescuentos(rev.checks, rev.extras, c, ex);
     rev.checks.push({ estado: 'info', titulo: 'EXPEDIENTE', detalle: paginasExpediente.length + ' paginas revisadas (' +
       paginasExpediente.filter(function (p) { return p.fuente === 'ocr'; }).length + ' por OCR). Lo leido por OCR nunca rechaza solo: si algo sale en amarillo, verificalo.' });
     rev.checks = rev.checks.concat(ex.checks);
+    ex.checks.filter(function (k) { return k.estado === 'error' && /^(Folio|Codigo al margen) \(contrato anexo\)$/.test(k.titulo); }).forEach(function (k) {
+      rev.motivo = (rev.motivo ? rev.motivo + '; ' : '') + k.titulo.toUpperCase() + ': ' + k.detalle;
+    });
     manual = ex.manual.concat(rev.manual.filter(function (t) { return /antiguedad/i.test(t); }));
     rev.checks.filter(function (k) { return k.titulo === 'Descuentos adicionales' && k.estado === 'warn'; })
       .forEach(function (k) { manual.push('Descuentos adicionales: ' + k.detalle); });
   }
   return { info: info, contrato: serializable_(c), checks: rev.checks, sugerido: rev.sugerido, motivo: rev.motivo, manual: manual,
-           conExpediente: !!(paginasExpediente && paginasExpediente.length) };
+           folios: cuadroFolios_(c, fol, ex), descuentos: rev.descuentos(ex), conExpediente: !!(paginasExpediente && paginasExpediente.length) };
 }
 
 /** Escribe el resultado en EXPEDIENTES (y RECHAZOS si es rechazo). */
-function guardarResultado(fila, loteEsperado, accion, fechaContratoTxt, precioNeto, motivo) {
+function guardarResultado(fila, loteEsperado, accion, fechaContratoTxt, precioNeto, motivo, memorial) {
   var lock = LockService.getDocumentLock();
   if (!lock.tryLock(30000)) throw new Error('Otra persona esta guardando en este momento. Intenta de nuevo.');
   try {
@@ -989,6 +1079,7 @@ function guardarResultado(fila, loteEsperado, accion, fechaContratoTxt, precioNe
     }
     var pn = (precioNeto === '' || precioNeto === null || precioNeto === undefined) ? null : Number(String(precioNeto).replace(/[$,\s]/g, ''));
     if (pn !== null && isNaN(pn)) throw new Error('Precio neto no valido: ' + precioNeto);
+    if (memorial && ['SI - Proyecto', 'SI - Residencia', 'N/A'].indexOf(memorial) < 0) throw new Error('MEMORIAL no valido: ' + memorial);
 
     if (accion === 'VALIDADO') {
       if (!fc || pn === null) throw new Error('Para VALIDAR se necesitan la fecha de contrato y el precio neto.');
@@ -999,9 +1090,11 @@ function guardarResultado(fila, loteEsperado, accion, fechaContratoTxt, precioNe
       sh.getRange(fila, R.ESTATUS).setValue('RECHAZO');
       var shR = ss.getSheetByName(CONFIG.HOJA_RECHAZOS);
       var fR = ultimaFilaCon_(shR, 11) + 1;
-      shR.getRange(fR, 1, 1, 15).setValues([[v[R.FECHA_ASIG - 1], hoy, v[R.ASIGNACION - 1], v[R.FIRMA - 1], v[R.TIPO_CONTRATO - 1],
+      asegurarFilas_(shR, fR);
+      var asigR = ajustarACeldas_(shR, fR, 3, [v[R.ASIGNACION - 1]])[0], sedeR = ajustarACeldas_(shR, fR, 14, [v[R.SEDE - 1]])[0];
+      shR.getRange(fR, 1, 1, 15).setValues([[v[R.FECHA_ASIG - 1], hoy, asigR, v[R.FIRMA - 1], v[R.TIPO_CONTRATO - 1],
         'RECHAZO', v[R.CORTE - 1], v[R.REF - 1], v[R.PROYECTO - 1], v[R.CONDOMINIO - 1], v[R.LOTE - 1], v[R.CLIENTE - 1],
-        v[R.GERENTE - 1], v[R.SEDE - 1], motivo.toUpperCase()]]);
+        v[R.GERENTE - 1], sedeR, motivo.toUpperCase()]]);
       shR.getRange(fR, 1, 1, 2).setNumberFormat(CONFIG.FORMATO_FECHA);
       shR.getRange(fR, 7).setNumberFormat(CONFIG.FORMATO_FECHA);
       shR.getRange(fR, 8).setNumberFormat('0');
@@ -1011,6 +1104,7 @@ function guardarResultado(fila, loteEsperado, accion, fechaContratoTxt, precioNe
     sh.getRange(fila, R.FECHA_REV).setValue(hoy).setNumberFormat(CONFIG.FORMATO_FECHA);
     if (fc) sh.getRange(fila, R.FECHA_CONTRATO).setValue(fc).setNumberFormat(CONFIG.FORMATO_FECHA);
     if (pn !== null) sh.getRange(fila, R.PRECIO).setValue(pn).setNumberFormat('"$"#,##0.00');
+    if (memorial) sh.getRange(fila, R.MEMORIAL).setValue(ajustarACeldas_(sh, fila, R.MEMORIAL, [memorial])[0]);
     var celdaLote = sh.getRange(fila, R.LOTE);
     var nota = celdaLote.getNote();
     celdaLote.setNote((nota ? nota + '\n\n' : '') + accion + ' ' + fechaTxt_(hoy) + (accion === 'RECHAZO' ? ': ' + motivo : ''));
@@ -1206,6 +1300,20 @@ function parseFechaTxt_(t) {
 function diasEntre_(a, b) { return Math.round((Date.UTC(b.getFullYear(), b.getMonth(), b.getDate()) - Date.UTC(a.getFullYear(), a.getMonth(), a.getDate())) / 86400000); }
 
 /** Extrae los datos de la "Solicitud de contrato" OOAM (texto de pdf.js). */
+/**
+ * Columna MEMORIAL segun PROMOCION del contrato: "URNA GRATUITA - PROYECTO DE QUERETARO" -> SI - Proyecto; por residencia -> SI - Residencia;
+ * sin urna -> N/A. '' = no se puede saber (no se leyo PROMOCION, o dice urna sin decir por que): lo elige la persona.
+ */
+function memorialDeContrato_(promocion) {
+  var u = norm_(promocion);
+  if (!u) return '';
+  var m = u.match(/\bURNAS?\b|\bMEMORIAL\b/);
+  if (!m) return 'N/A';
+  var resto = u.substring(m.index).split(/DESCUENTO AL|\d{4}-\d{2}\/|\bDESC\s+\d|ESPECIAL ENG/)[0];
+  var proy = /PROYECTO/.test(resto), resi = /RE[SC]IDENCIA/.test(resto);
+  return proy === resi ? '' : proy ? 'SI - Proyecto' : 'SI - Residencia';
+}
+
 function parseContrato(texto) {
   var t = String(texto || '').replace(/\r/g, '');
   function m(re) { var r = t.match(re); return r ? r[1].trim() : ''; }
@@ -1239,7 +1347,8 @@ function parseContrato(texto) {
   c.engPct = pe === '' ? null : Number(pe);
   c.descTotal = [];
   var re = /Descuento al total:\s*([\d.]+)\s*%/g, x;
-  while ((x = re.exec(t))) c.descTotal.push(Number(x[1]));
+  while ((x = re.exec(t))) if (Number(x[1])) c.descTotal.push(Number(x[1]));   // "Descuento al total: 0%" es el renglon de la urna: no es descuento
+  c.memorial = memorialDeContrato_(c.promocion);
   c.descEnganche = Number(m(/Descuento al enganche:\s*([\d.]+)\s*%/)) || 0;
   c.precio = dinero_(m(/\bPRECIO:\s*\$?\s*([\d,]+\.\d{2})/));
   c.descuentos = dinero_(m(/DESCUENTOS\s*\(\$\):\s*\$?\s*([\d,]+\.\d{2})/));
@@ -1350,6 +1459,24 @@ function primerPagoEsperado_(fc) {
  * Compara el contrato contra la fila del registro y el plan de ventas.
  * checks: {estado: 'ok'|'error'|'warn'|'info', titulo, detalle}
  */
+/**
+ * Que es cada descuento, segun el renglon PROMOCION del contrato. Viene en el mismo orden que los "Descuento al total":
+ *   "2026-10/SLP:18MSI - 2026-10/SLP:18MSI - DESC 01-10-26 AL 05-11-26 2% - ESPECIAL ENG"  ->  5% (plan), 2% (promocion con vigencia)
+ * Devuelve un arreglo paralelo a c.descTotal con { tipo: PLAN | VIGENCIA | BUENFIN | OTRO, texto, ini, fin } o [] si no cuadra.
+ */
+function etiquetasDescuento_(c) {
+  var re = /\d{4}-\d{2}\/[^:]+:\s*(?:\d+\s*MSI|CONTADO)|DESC\s+(\d{2})-(\d{2})-(\d{2})\s+AL\s+(\d{2})-(\d{2})-(\d{2})\s*[\d.]+\s*%|\d{4}-\d{2}\/[^:]+:\s*[\d.]+\s*%[^-]*|ESPECIAL ENG\w*/gi;
+  var partes = [], x, p = String(c.promocion || '');
+  while ((x = re.exec(p))) {
+    var t = x[0].trim();
+    if (/^ESPECIAL/i.test(t)) continue;
+    if (x[1]) partes.push({ tipo: 'VIGENCIA', texto: t, ini: new Date(2000 + +x[3], +x[2] - 1, +x[1]), fin: new Date(2000 + +x[6], +x[5] - 1, +x[4]) });
+    else partes.push({ tipo: /MSI$|CONTADO$/i.test(t) ? 'PLAN' : /BUEN\s*FIN/i.test(t) ? 'BUENFIN' : 'OTRO', texto: t });
+  }
+  if (partes.length && partes[0].tipo === 'PLAN') partes.shift();   // el primero solo repite el nombre del plan
+  return partes.length === c.descTotal.length ? partes : [];
+}
+
 function validarContrato(c, info, planes, hoy) {
   var checks = [];
   function add(estado, titulo, detalle) { checks.push({ estado: estado, titulo: titulo, detalle: detalle }); }
@@ -1477,7 +1604,9 @@ function validarContrato(c, info, planes, hoy) {
     });
   }
   // sin plan cargado no se sabe cual es el descuento del plan: se asume el primero (asi vienen los contratos)
-  if (!plan && extras.length > 1) extras = extras.slice(1);
+  var etiquetas = etiquetasDescuento_(c);
+  if (!plan && etiquetas.length) extras = c.descTotal.filter(function (d, i) { return etiquetas[i].tipo !== 'PLAN'; });
+  else if (!plan && extras.length > 1) extras = extras.slice(1);
   // descuentos adicionales: necesitan flyer o autorizacion
   if (extras.length || c.descEnganche) {
     var det = [];
@@ -1495,6 +1624,12 @@ function validarContrato(c, info, planes, hoy) {
         (c.descEnganche ? ' (flyer del evento con la misma fecha del contrato)' : '') + '.' + txtVig + (c.promocion ? ' Promocion: ' + c.promocion : ''));
   }
 
+  // --- columna MEMORIAL (urna de regalo)
+  var urna = (c.promocion.match(/URNA[\s\S]*?(?=Descuento al|ESPECIAL ENG|$)/i) || [''])[0].replace(/[\s-]+$/, ''), memAntes = norm_(info.memorial);
+  if (!c.memorial) add('warn', 'Memorial (urna)', (urna ? 'El contrato dice "' + urna + '" y no queda claro si es por proyecto o por residencia' : 'No se pudo leer PROMOCION en el contrato') + '. Elige MEMORIAL en el paso 3.');
+  else if (memAntes && memAntes !== norm_(c.memorial)) add('warn', 'Memorial (urna)', 'El registro dice ' + info.memorial + ' y segun el contrato es ' + c.memorial + (urna ? ' ("' + urna + '")' : ' (no menciona urna)') + '. Al guardar queda lo del paso 3.');
+  else add('ok', 'Memorial (urna)', c.memorial + (urna ? ': el contrato dice "' + urna + '"' : ': el contrato no menciona urna'));
+
   var errores = checks.filter(function (k) { return k.estado === 'error'; });
   var manual = ['INE vigente y a nombre del propietario',
                 'Ticket / comprobante de enganche: monto, fecha y referencia coinciden con el contrato',
@@ -1504,10 +1639,11 @@ function validarContrato(c, info, planes, hoy) {
   if (/\bXAXX010101000\b/.test(c.rfc || '') === false && c.rfc) manual.push('Constancia de situacion fiscal (trae RFC)');
   return {
     checks: checks,
-    sugerido: { fechaContrato: c.fecha ? fechaTxt_(c.fecha) : '', precioNeto: c.precioNeto },
+    sugerido: { fechaContrato: c.fecha ? fechaTxt_(c.fecha) : '', precioNeto: c.precioNeto, memorial: c.memorial },
     motivo: errores.map(function (k) { return k.titulo.toUpperCase() + ': ' + k.detalle; }).join('; '),
     manual: manual,
-    extras: extras
+    extras: extras,
+    descuentos: function (ex) { return filasDescuentos_(c, plan, extras, engPct, ex); }
   };
 }
 
@@ -1565,8 +1701,10 @@ function compararContratoAnexo_(u, c) {
 // caracteres al margen de cada hoja (p.ej. 6b008b0a287bcc2fa6092f97). La ultima hoja (constancia de firma) no lo trae.
 var RE_CODIGO_MARGEN_ = /\b(?=[0-9a-f]*[a-f])(?=[0-9a-f]*\d)[0-9a-f]{24}\b/gi;
 function foliosDeTexto_(t) {
-  var out = [], re = /FOLIO:\s*([A-Z]{4,8})\s+(\d+)/gi, x;
-  while ((x = re.exec(t))) out.push(x[1].toUpperCase() + ' ' + x[2]);
+  var out = [], x;
+  [/FOLIO\s*:\s*([A-Z]{4,8})\s*(\d{1,6})\b/gi, /\b([A-Z]{4,8})\s+(\d{1,6})\s+PAGAR[EÉ]/gi].forEach(function (re) {   // caratula y clausulado / pagare
+    while ((x = re.exec(t))) out.push(x[1].toUpperCase() + ' ' + x[2]);
+  });
   return out;
 }
 function codigosMargen_(t) { return (String(t).match(RE_CODIGO_MARGEN_) || []).map(function (s) { return s.toLowerCase(); }); }
@@ -1596,25 +1734,77 @@ function revisarFoliosContrato_(paginas, c) {
   return checks;
 }
 
-/** Folio y codigo al margen del contrato anexo en el expediente vs los del contrato del sistema. */
+/** Letras que el OCR confunde con cifras dentro del codigo al margen (solo lleva 0-9 y a-f). */
+function canonCodigo_(t) {
+  return String(t).toLowerCase().replace(/[oq]/g, '0').replace(/[il|!]/g, '1').replace(/s/g, '5').replace(/z/g, '2').replace(/g/g, '9').replace(/t/g, '7');
+}
+/**
+ * Compara lo leido en UNA hoja con lo esperado. Devuelve { estado: ok | error | warn | '', visto }.
+ * El texto real del PDF es confiable; lo leido por OCR nunca da error, solo aviso, y no se da por bueno si no es identico.
+ */
+function cotejarHoja_(u, esOcr, esperado, esFolio) {
+  var vistos = unicos_(esFolio ? foliosDeTexto_(u) : codigosMargen_(u));
+  if (!esOcr) {
+    if (!vistos.length) return { estado: '', visto: '' };
+    var malos = vistos.filter(function (v) { return v !== esperado; });
+    return { estado: !esperado ? 'warn' : malos.length ? 'error' : 'ok', visto: vistos.join(' / ') };
+  }
+  if (esFolio) {
+    var m = /F[O0][L1I][I1L][O0]\W{0,3}([A-Z0-9]{4,8})\W{0,3}(\d{1,6})\b/.exec(u);
+    var f = vistos[0] || (m ? m[1] + ' ' + m[2] : '');
+    if (!f) return { estado: '', visto: '' };
+    var igual = esperado && canonOcr_(f) === canonOcr_(esperado);
+    return { estado: igual ? 'ok' : 'warn', visto: igual ? esperado : f };
+  }
+  var toks = (u.split('[MARGEN]')[1] || u).split(/\s+/).filter(function (x) { return x.length >= 20 && x.length <= 28; }).map(canonCodigo_)
+    .filter(function (x) { return /^[0-9a-f]{20,28}$/.test(x) && /\d/.test(x) && /[a-f]/.test(x); });
+  if (!toks.length) return { estado: '', visto: '' };
+  if (esperado && toks.indexOf(esperado) >= 0) return { estado: 'ok', visto: esperado };
+  if (!esperado) return { estado: 'warn', visto: toks[0] };
+  toks.sort(function (x, y) { return levenshtein_(x, esperado) - levenshtein_(y, esperado); });
+  return { estado: 'warn', visto: toks[0], casi: levenshtein_(toks[0], esperado) <= 4 };
+}
+
+/**
+ * Folio (arriba) y codigo (a un lado) del contrato anexo en el expediente vs los del contrato del sistema, hoja por hoja.
+ * Devuelve { checks, cotejo }: cotejo es lo que se pinta en el cuadro "Folios" de la ventana.
+ */
 function compararFoliosAnexo_(segsContrato, c) {
-  var res = [];
-  var texto = segsContrato.map(function (s) { return s.u; }).join('\n');
-  var esPdf = segsContrato.some(function (s) { return s.fuente !== 'ocr'; });   // texto real del PDF (no OCR): confiable
-  var ns = unicos_(segsContrato.map(function (s) { return s.n; })), pags = (ns.length > 1 ? 's. ' : '. ') + ns.join(', ');
-  [['Folio', c.folio, foliosDeTexto_(texto), 1], ['Codigo al margen', c.codigoMargen, codigosMargen_(texto), 3]].forEach(function (d) {
-    var titulo = d[0] + ' (contrato anexo)', esperado = d[1], vistos = unicos_(d[2]);
-    if (!esperado) return;
-    var exacto = vistos.indexOf(d[0] === 'Folio' ? esperado : esperado.toLowerCase()) >= 0;
-    var otros = vistos.filter(function (v) { return v !== (d[0] === 'Folio' ? esperado : esperado.toLowerCase()); });
-    if (otros.length && !exacto) res.push({ estado: esPdf ? 'error' : 'warn', titulo: titulo, detalle: 'Pag' + pags + ': el anexo trae ' + otros.join(' / ') +
-        ' y el contrato del sistema ' + esperado + '. Es otro contrato u otra version.' });
-    else if (otros.length) res.push({ estado: esPdf ? 'error' : 'warn', titulo: titulo, detalle: 'Pag' + pags + ': el anexo mezcla hojas: ' + vistos.join(' / ') +
-        ' (sistema: ' + esperado + ').' });
-    else if (exacto || contieneOcr_(texto, esperado, d[3])) res.push({ estado: 'ok', titulo: titulo, detalle: 'Pag' + pags + ': ' + esperado + ' (igual al del sistema)' });
-    else res.push({ estado: 'warn', titulo: titulo, detalle: 'Pag' + pags + ': no pude leer el ' + d[0].toLowerCase() + ' en el anexo. Comparar a mano: debe ser ' + esperado + '.' });
+  var checks = [], cotejo = [];
+  [['Folio', 'Folio (arriba)', c.folio], ['Codigo al margen', 'Codigo (a un lado)', c.codigoMargen]].forEach(function (d) {
+    var esFolio = d[0] === 'Folio', esperado = d[2] || '', titulo = d[0] + ' (contrato anexo)';
+    var hojas = segsContrato.map(function (s) {
+      var h = cotejarHoja_(s.u, s.fuente === 'ocr', esperado, esFolio); h.n = s.n; h.ocr = s.fuente === 'ocr'; return h;
+    });
+    var de = function (e) { return hojas.filter(function (h) { return h.estado === e; }); };
+    var pag = function (hs) { return 'pag' + (hs.length > 1 ? 's. ' : '. ') + hs.map(function (h) { return h.n; }).join(', '); };
+    var lista = function (hs) { return hs.map(function (h) { return 'pag. ' + h.n + ': ' + h.visto; }).join('; '); };
+    var mal = de('error'), duda = de('warn'), ok = de('ok'), k;
+    if (!esperado && !duda.length) k = ['warn', 'El contrato del sistema no trae un ' + d[0].toLowerCase() + ' claro y en el expediente tampoco lo encontre. Revisar a mano.'];
+    else if (!esperado) k = ['warn', 'El expediente trae ' + lista(duda) + ', pero el contrato del sistema no trae un ' + d[0].toLowerCase() + ' claro. Comparar a mano.'];
+    else if (mal.length) k = ['error', 'NO coincide. Contrato del sistema: ' + esperado + '. Expediente: ' + lista(mal) + '. Es otro contrato u otra version' +
+        (ok.length ? ' (' + pag(ok) + ' si coincide' + (ok.length > 1 ? 'n' : '') + ': hojas mezcladas)' : '') + '.'];
+    else if (duda.length) k = ['warn', (duda.every(function (h) { return h.casi; }) ? 'Se parece, pero la hoja es imagen y no se leyo identico' : 'Parece que NO coincide (la hoja es imagen)') +
+        '. Debe ser ' + esperado + '; se leyo ' + lista(duda) + '. Comparar a mano.'];
+    else if (ok.length) k = ['ok', esperado + ' (igual al del sistema, ' + pag(ok) + ')'];
+    else k = ['warn', 'No pude leer el ' + d[0].toLowerCase() + ' en el contrato del expediente (' + pag(hojas) + '). Comparar a mano: debe ser ' + esperado + '.'];
+    checks.push({ estado: k[0], titulo: titulo, detalle: k[1] });
+    cotejo.push({ que: d[1], estado: k[0], detalle: k[1],
+                  hojas: hojas.filter(function (h) { return h.visto; }).map(function (h) { return { n: h.n, visto: h.visto, estado: h.estado }; }) });
   });
-  return res;
+  return { checks: checks, cotejo: cotejo };
+}
+
+/** Datos del cuadro "Folios" (siempre visible en la ventana de validar). */
+function cuadroFolios_(c, checksSistema, ex) {
+  var valor = function (t) { var k = checksSistema.filter(function (x) { return x.titulo === t; })[0]; return k || { estado: 'warn', detalle: '' }; };
+  var filas = [['Folio (arriba)', c.folio, valor('Folio')], ['Codigo (a un lado)', c.codigoMargen, valor('Codigo al margen')]].map(function (d, i) {
+    var f = { que: d[0], sistema: d[1] || '', sistemaEstado: d[2].estado, sistemaDetalle: d[2].detalle, hojas: [], estado: '', detalle: '' };
+    var k = ex && ex.cotejo && ex.cotejo[i];
+    if (k) { f.hojas = k.hojas; f.estado = k.estado; f.detalle = k.detalle; }
+    return f;
+  });
+  return { filas: filas, situacion: !ex ? 'SIN_EXPEDIENTE' : ex.cotejo ? 'COMPARADO' : 'SIN_ANEXO' };
 }
 
 var DIAS_SEMANA = '(LUNES|MARTES|MIERCOLES|JUEVES|VIERNES|SABADO|DOMINGO)';
@@ -1622,9 +1812,10 @@ var DIAS_SEMANA = '(LUNES|MARTES|MIERCOLES|JUEVES|VIERNES|SABADO|DOMINGO)';
 function segmentarExpediente_(paginas) {
   var segs = [];
   paginas.forEach(function (p, i) {
-    var u = norm_(p.texto);
+    var u = norm_(p.texto).replace(/[ \t]+/g, ' ').replace(/A ?UTORI ?ZACI ?O ?N\b/g, 'AUTORIZACION');   // el PDF parte palabras: "AUTORIZACI ON"
     // paginas del contrato (caratula, clausulado, pagare): todo es CONTRATO aunque mencione bancos o autorizaciones
-    if ((/SOLICITUD DE CONTRATO|PLAN CONTRATADO|C\s?L\s?A\s?U\s?S\s?U\s?L\s?A\s?S|DECLARACIONES|PAGARE|EL OPERADOR|EL USUARIO/.test(u) && u.replace(/\s/g, '').length > 1200) ||
+    var hojaSistema = p.fuente === 'pdf' && (codigosMargen_(u).length || foliosDeTexto_(u).length);   // p.ej. pagare con poco texto
+    if (hojaSistema || /\[MARGEN\]/.test(u) || (/SOLICITUD DE CONTRATO|PLAN CONTRATADO|C\s?L\s?A\s?U\s?S\s?U\s?L\s?A\s?S|DECLARACIONES|PAGARE|EL OPERADOR|EL USUARIO/.test(u) && u.replace(/\s/g, '').length > 1200) ||
         (/HUELLA DIGITAL/.test(u) && /FECHA DE FIRMA/.test(u))) {
       segs.push({ n: i + 1, tipo: 'CONTRATO', u: u, fuente: p.fuente }); return;
     }
@@ -1633,6 +1824,8 @@ function segmentarExpediente_(paginas) {
       var re = new RegExp(td.re.source, 'g'), x;
       while ((x = re.exec(u))) marcas.push({ pos: x.index, tipo: td.tipo });
     });
+    if (/\[FLYER\]/.test(u) && !marcas.some(function (m) { return m.tipo !== 'FLYER' && m.tipo !== 'TICKET'; })) marcas = [{ pos: 0, tipo: 'FLYER' }];
+    else if (/SOLICITUD DE AUTORIZACION|SOLICITUD PARA|SOLICIT[OA]/.test(u)) marcas = marcas.filter(function (m) { return m.tipo !== 'FLYER'; });
     marcas.sort(function (a, b) { return a.pos - b.pos; });
     var limpias = [];                              // une marcas seguidas del mismo tipo
     marcas.forEach(function (m) { if (!limpias.length || limpias[limpias.length - 1].tipo !== m.tipo) limpias.push(m); });
@@ -1643,6 +1836,94 @@ function segmentarExpediente_(paginas) {
     });
   });
   return segs;
+}
+
+/** ¿El texto menciona a este lote o a este cliente? (los PDF parten palabras y numeros: "ESP ARZA", "0 63") */
+function mencionaCliente_(u, c, info) {
+  var pega = norm_(u).replace(/[^A-Z0-9]/g, '');
+  var nombre = palabrasCompletas_(c.propietario), nombre2 = palabrasCompletas_(info && info.cliente);
+  var hay = [nombre, nombre2].some(function (w) {
+    return w.length >= 2 && (pega.indexOf(w.join('')) >= 0 || (w.length >= 4 && (pega.indexOf(w.slice(0, 3).join('')) >= 0 || pega.indexOf(w.slice(-3).join('')) >= 0)));
+  });
+  if (hay) return true;
+  var lote = norm_(info && info.lote), num = parseInt((lote.split('-').pop() || '').replace(/\D/g, ''), 10);
+  if (!num) return false;
+  var suelto = function (t) { return t.split('').join('\\s?'); };
+  var n = '(?:0\\s?)*' + suelto(String(num)) + '(?!\\s?\\d)';
+  var conds = [info.condominio, c.condominio, c.cluster].map(function (x) { return norm_(x).replace(/[^A-Z0-9]/g, ''); }).filter(function (x, i, a) { return x.length >= 3 && a.indexOf(x) === i; });
+  if (lote && pega.indexOf(lote.replace(/[^A-Z0-9]/g, '')) >= 0) return true;
+  return conds.some(function (k) {
+    return new RegExp('\\b' + suelto(k) + '\\W*(?:LOTE|NO\\.?|NUM\\.?)?\\W*' + n).test(u) || new RegExp('LOTE\\W*' + n + '[^.]{0,25}' + suelto(k)).test(u);
+  });
+}
+function palabrasCompletas_(v) { return norm_(v).replace(/[^A-Z ]/g, ' ').split(/\s+/).filter(String); }
+
+/**
+ * Lee una solicitud de autorizacion: tipo (DESC / ENGANCHE / TIEMPO / OTRA), porcentaje, vigencia y para quien es.
+ * ajena = la solicitud es para clientes con nombre y lote, y este contrato no esta entre ellos: no justifica nada.
+ */
+function leerAutorizacion_(u, contexto, c, info, anio) {
+  var mp = u.match(/(\d{1,2})\s*%\s*DE\s*DESCUENTO|DESCUENTO[^%]{0,60}?(\d{1,2})\s*%/);
+  var pct = mp ? +(mp[1] || mp[2]) : 0;
+  var d = { u: u, pct: pct, desde: null, hasta: null, dia: null };
+  d.tipo = pct ? (/ENGANCHE/.test(u) ? 'ENGANCHE' : 'DESC') :
+    /POR\s+TIEMPO|DIAS\s+DE\s+RETRASO|CON\s+MAS\s+DE\s+\d+\s+DIAS/.test(contexto) ? 'TIEMPO' : 'OTRA';
+  var ah = u.match(/HASTA EL\s*(\d{1,2})\s*DE\s*([A-Z]+)(?:\s*(?:DE(?:L)?\s*)?(\d{4}))?/);
+  if (ah && MESES_ES.indexOf(ah[2]) >= 0) {
+    d.hasta = new Date(+(ah[3] || anio), MESES_ES.indexOf(ah[2]), +ah[1]);
+    var am = u.match(/MES DE ([A-Z]+)/), mi = am ? MESES_ES.indexOf(am[1]) : -1;
+    if (mi >= 0) d.desde = new Date(d.hasta.getFullYear() - (mi > d.hasta.getMonth() ? 1 : 0), mi, 1);
+  }
+  d.menciona = mencionaCliente_(contexto, c, info);
+  var nominativa = /LOTE\W+(?:NOMBRE DE )?CLIENTE|NOMBRE DE CLIENTE|SIGUIENTES? CLIENTES?|DEL?\s(?:LA\s|EL\s)?CLIENT[EA]\s+[A-Z]|DE LOS CLIENTES|A FAVOR DE|DESARROLLO\s+CLUSTER|PROPIETARI[OA] DEL LOTE/.test(u);
+  d.ajena = nominativa && !d.menciona;
+  // "POR EVENTO OOAM EN PLAZA QUERETARO - 7 DE NOVIEMBRE 2026": general, pero solo para ese dia
+  if (d.tipo === 'ENGANCHE' && !d.menciona && !d.ajena && /EVENTO|COFF/.test(u)) d.dia = fechaLibre_(u, anio);
+  var f = c.fecha ? dia_(c.fecha) : null;
+  d.vigente = d.dia ? f === dia_(d.dia) : !!f && (!d.hasta || f <= dia_(d.hasta)) && (!d.desde || f >= dia_(d.desde));
+  return d;
+}
+function txtVigencia_(a) {
+  return a.dia ? ' del evento del ' + fechaTxt_(a.dia) : a.hasta ? (a.desde ? ' del ' + fechaTxt_(a.desde) + ' al ' : ' hasta el ') + fechaTxt_(a.hasta) : '';
+}
+
+/**
+ * Fecha del flyer. La ventana lo lee varias veces (colores y tamanos distintos), asi que puede haber varias lecturas:
+ * se comprueba que el dia de la semana corresponda a la fecha (VIERNES 30 DE OCTUBRE) y gana la lectura que cuadra y mas se repite.
+ */
+function leerFlyer_(texto, anio, fechaContrato) {
+  var u = norm_(texto).replace(/\s+/g, ' '), DIAS = ['DOMINGO', 'LUNES', 'MARTES', 'MIERCOLES', 'JUEVES', 'VIERNES', 'SABADO'];
+  var re = /(?:\b([A-Z]{5,10})\W{0,4})?(?:\b(?:DEL?\s+)?(\d{1,2})\s*(?:AL?|Y|-)\s*)?(\d{1,2})\s*(?:DE\s*)?([A-Z0]{4,11})\b(?:\s*(?:DE(?:L)?\s*)?(20\d{2}))?/g;
+  var cand = {}, x;
+  while ((x = re.exec(u))) {
+    re.lastIndex = x.index + x[0].length - x[4].length - (x[5] ? 4 : 0);   // la palabra del mes puede ser el inicio de otra fecha
+    var mes = parecida_(x[4].replace(/0/g, 'O'), MESES_ES), d = +x[3], a = +(x[5] || anio);
+    if (mes < 0 || d < 1 || d > 31) continue;
+    var f = new Date(a, mes, d); if (f.getMonth() !== mes) continue;
+    var ini = x[2] && +x[2] < d ? new Date(a, mes, +x[2]) : f;
+    var ds = x[1] ? parecida_(x[1], DIAS) : -1;
+    var pts = ds < 0 ? 1 : (f.getDay() === ds || ini.getDay() === ds) ? 4 : 0;
+    var k = dia_(ini) + '|' + dia_(f), y = cand[k] || (cand[k] = { ini: ini, fin: f, pts: 0, ds: -1, max: 0 });
+    y.pts += pts; if (pts >= y.max) { y.max = pts; y.ds = ds; }
+  }
+  var lista = Object.keys(cand).map(function (k) { return cand[k]; }).sort(function (p, q) { return q.max - p.max || q.pts - p.pts; });
+  var pm = u.match(/(\d{1,2})\s*%\s*DE\s*DESCUENTO\s*(?:SOBRE|EN|AL?)\s*(?:EL\s*)?ENGANCHE/);
+  var out = { fecha: null, mismaFecha: false, texto: '', duda: '', pct: pm ? +pm[1] : 0 };
+  if (!lista.length) return out;
+  var g = lista[0], otra = lista[1], fc = fechaContrato ? dia_(fechaContrato) : null;
+  out.fecha = g.fin;
+  out.texto = (g.ds >= 0 ? DIAS[g.ds] + ' ' : '') + (dia_(g.ini) !== dia_(g.fin) ? fechaTxt_(g.ini) + ' al ' : '') + fechaTxt_(g.fin);
+  out.mismaFecha = fc !== null && fc >= dia_(g.ini) && fc <= dia_(g.fin);
+  if (g.max === 0) { out.duda = 'Ese dia no cae en ' + DIAS[g.ds] + ': puede ser mala lectura'; out.mismaFecha = false; }
+  else if (otra && otra.max === g.max && otra.pts === g.pts) { out.duda = 'Tambien se leyo ' + fechaTxt_(otra.fin) + ': confirmar a la vista'; out.mismaFecha = false; }
+  return out;
+}
+/** Indice de la palabra de la lista que es igual o casi igual (1 letra de diferencia por error de lectura); -1 si ninguna. */
+function parecida_(w, lista) {
+  var i = lista.indexOf(w); if (i >= 0) return i;
+  if (w.length < 5) return -1;
+  for (i = 0; i < lista.length; i++) if (lista[i].length >= 6 && levenshtein_(w, lista[i]) <= 1) return i;
+  return -1;
 }
 
 function analizarExpediente(paginas, c, info, hoy, extrasContrato) {
@@ -1791,48 +2072,61 @@ function analizarExpediente(paginas, c, info, hoy, extrasContrato) {
   if (pagos.length > 1) add('warn', 'Pagos duplicados', pagos.length + ' comprobantes por el mismo monto (' + pesos_(enganche) + '): ' +
       pagos.map(function (g) { return 'pag. ' + g.n + ' (' + (g.fecha ? fechaTxt_(g.fecha) : '?') + ')'; }).join(', ') + '. Posible doble cobro: avisar a Administracion.');
 
-  // ---------- Autorizaciones (cada segmento AUT por separado: descuento, descuento al enganche, por tiempo, otras)
+  // ---------- Autorizaciones (cada solicitud por separado: descuento, descuento al enganche, por tiempo, otras)
   var extras = extrasContrato || c.descTotal.filter(function (d, i) { return i > 0; });   // sin plan: el primero suele ser el del plan
-  var auts = de('AUT').map(function (sg) {
-    var u = sg.u;
-    var pct = +((u.match(/DESCUENTO DEL\s*(\d{1,2})\s*%|(\d{1,2})\s*%\s*DE DESCUENTO/) || []).slice(1).filter(Boolean)[0] || 0);
-    var ah = u.match(/HASTA EL\s*(\d{1,2})\s*DE\s*([A-Z]+)(?:\s*(?:DE(?:L)?\s*)?(\d{4}))?/);
-    var hasta = ah && MESES_ES.indexOf(ah[2]) >= 0 ? new Date(+(ah[3] || anio), MESES_ES.indexOf(ah[2]), +ah[1]) : null;
-    var pagina = norm_(paginas[sg.n - 1].texto);   // en chats la frase queda en otro renglon/segmento
-    var tipo = /AUTORIZ\w*\s+POR\s+TIEMPO|POR\s+TIEMPO|DIAS\s+DE\s+RETRASO|CON\s+MAS\s+DE\s+\d+\s+DIAS/.test(pagina) && !/DESCUENTO/.test(u) ? 'TIEMPO' : pct && /ENGANCHE/.test(u) ? 'ENGANCHE' : pct ? 'DESC' : 'OTRA';
-    return { n: sg.n, tipo: tipo, pct: pct, hasta: hasta, vigente: !!(hasta && c.fecha && dia_(c.fecha) <= dia_(hasta)), u: u };
+  var auts = [];
+  de('AUT').forEach(function (sg) {
+    var pagina = norm_(paginas[sg.n - 1].texto).replace(/\s+/g, ' ').replace(/A ?UTORI ?ZACI ?O ?N\b/g, 'AUTORIZACION');   // en chats la frase queda en otro renglon/segmento
+    // un oficio trae varias solicitudes en la misma hoja: cada una se revisa aparte
+    var partes = sg.u.replace(/\s+/g, ' ').split(/(?=SOLICITUD DE AUTORIZACION|SOLICITUD PARA |(?:^|[^A] )INGRESO DE EXPEDIENTES POR ESTE)/).filter(function (t) { return t.trim().length > 25 || sg.u.length < 60; });
+    if (!partes.length) partes = [sg.u];
+    var oficio = partes.length > 1 || /SOLICITUD DE AUTORIZACION|SOLICITUD PARA /.test(pagina);
+    partes.forEach(function (u) {
+      var d = leerAutorizacion_(u, oficio ? u : pagina, c, info, anio);
+      d.n = sg.n; auts.push(d);
+    });
   });
-  var resAut = null, resFlyer = null;
-  var autDesc = auts.filter(function (x) { return x.tipo === 'DESC'; });
-  if (autDesc.length) {
-    var ad = autDesc.filter(function (x) { return extras.indexOf(x.pct) >= 0; })[0] || autDesc[0];
-    resAut = { pct: ad.pct, hasta: ad.hasta, vigente: ad.hasta ? ad.vigente : true, pag: ad.n };
-    var okPct = extras.indexOf(ad.pct) >= 0;
-    add(okPct && (ad.vigente || !ad.hasta) ? 'ok' : 'warn', 'Autorizacion de descuento', 'Pag. ' + ad.n + ': ' + ad.pct + '%' + (ad.hasta ? ' hasta ' + fechaTxt_(ad.hasta) : '') +
-        '. ' + (okPct ? 'Cubre el ' + ad.pct + '% del contrato' : 'No coincide con los descuentos extra del contrato (' + (extras.join('%, ') || 'ninguno') + '%)') +
-        (ad.hasta ? (ad.vigente ? ', contrato dentro de vigencia.' : ', contrato FUERA de vigencia.') : '.') + ' Verificar firma.');
-  } else if (extras.length) add('warn', 'Autorizacion de descuento', 'El contrato trae descuento extra (' + extras.join('%, ') + '%) y no se encontro la autorizacion. Revisar a mano.');
-  var autEng = auts.filter(function (x) { return x.tipo === 'ENGANCHE'; })[0] || null;
-  if (autEng) add(autEng.pct === c.descEnganche ? 'ok' : 'warn', 'Autorizacion descuento al enganche', 'Pag. ' + autEng.n + ': ' + autEng.pct + '% al enganche' +
-      (autEng.pct === c.descEnganche ? ' (cubre el del contrato). Verificar firma.' : ' / contrato ' + (c.descEnganche || 0) + '%.'));
-  var autTiempo = auts.filter(function (x) { return x.tipo === 'TIEMPO'; })[0] || null;
-  if (autTiempo) add('ok', 'Autorizacion por tiempo', 'Pag. ' + autTiempo.n + ': se encontro solicitud/autorizacion por antiguedad. Verificar quien la autoriza.');
+  var pagsDe = function (l) { return l.map(function (x) { return x.n; }).filter(function (v, i, a) { return a.indexOf(v) === i; }).join(', '); };
+  var validas = auts.filter(function (x) { return !x.ajena; });
+  var resFlyer = null;
+  extras.forEach(function (pct, i) {
+    if (extras.indexOf(pct) !== i) return;
+    var misma = validas.filter(function (x) { return x.tipo === 'DESC' && x.pct === pct; });
+    var a = misma.filter(function (x) { return x.vigente; })[0] || misma[0];
+    if (a) add(a.vigente ? 'ok' : 'warn', 'Autorizacion de descuento', 'Pag. ' + a.n + ': ' + pct + '%' + txtVigencia_(a) + '. ' +
+        (a.vigente ? 'Cubre el ' + pct + '% del contrato' + (a.hasta ? ', que esta dentro de vigencia' : '') + (a.menciona ? ' y menciona a este cliente' : '') + '. Verificar firma.' :
+                     'El contrato (' + fechaTxt_(c.fecha) + ') esta FUERA de esa vigencia.'));
+    else add('warn', 'Autorizacion de descuento', 'El contrato trae descuento extra del ' + pct + '% y no se encontro su autorizacion' +
+        (auts.some(function (x) { return x.ajena && x.pct === pct; }) ? ' (hay una de ' + pct + '% pero es para otros clientes)' : '') + '. Revisar a mano.');
+  });
+  var engs = auts.filter(function (x) { return x.tipo === 'ENGANCHE'; });
+  if (c.descEnganche) {
+    var ae = engs.filter(function (x) { return !x.ajena && x.pct === c.descEnganche && x.vigente; })[0];
+    if (ae) add('ok', 'Autorizacion descuento al enganche', 'Pag. ' + ae.n + ': ' + ae.pct + '% al enganche, ' + (ae.menciona ? 'este lote o cliente SI aparece' : 'solicitud general') + txtVigencia_(ae) + '. Verificar firma.');
+    else if (engs.length) add('info', 'Autorizacion descuento al enganche', 'Pags. ' + pagsDe(engs) + ': ' + engs.map(function (x) {
+      return x.pct + '%' + (x.ajena ? ' para otros clientes (este lote no aparece)' : !x.vigente ? txtVigencia_(x) + ' (no es la fecha del contrato)' : ''); })
+      .filter(function (v, i, a) { return a.indexOf(v) === i; }).join('; ') + '. No cubre este contrato.');
+  }
+  var tiempos = auts.filter(function (x) { return x.tipo === 'TIEMPO'; });
+  var autTiempo = tiempos.filter(function (x) { return !x.ajena; })[0] || null;
+  if (autTiempo) add('ok', 'Autorizacion por tiempo', 'Pag. ' + autTiempo.n + ': se encontro solicitud/autorizacion por antiguedad' + (autTiempo.menciona ? ' de este lote' : '') + '. Verificar quien la autoriza.');
+  else if (tiempos.length) add('info', 'Autorizacion por tiempo', 'Pags. ' + pagsDe(tiempos) + ': la solicitud por tiempo es de otros clientes; este lote no aparece en la lista.');
   var autOtras = auts.filter(function (x) { return x.tipo === 'OTRA'; });
-  if (autOtras.length) add('info', 'Otras autorizaciones', 'Pags. ' + autOtras.map(function (x) { return x.n; }).join(', ') + ': autorizaciones o chats (p. ej. firma digital, identificacion de extranjero). Revisar.');
+  if (autOtras.length) add('info', 'Otras autorizaciones', 'Pags. ' + pagsDe(autOtras) + ': autorizaciones o chats (p. ej. firma digital, identificacion de extranjero). Revisar.');
 
   // ---------- Flyer del evento: su fecha (ej. "VIERNES 30 DE OCTUBRE") debe ser la FECHA del contrato
-  var flyer = junta(de('FLYER'));
-  if (c.descEnganche || flyer) {
-    if (!flyer) add('warn', 'Flyer del evento', 'El contrato trae ' + c.descEnganche + '% al enganche y no se encontro el flyer. Revisar a mano.');
-    else {
-      var fm = flyer.u.match(new RegExp(DIAS_SEMANA + '\\W{0,3}(\\d{1,2})\\s*DE\\s*([A-Z]+)(?:\\s*(?:DE(?:L)?\\s*)?(\\d{4}))?'));
-      var fFecha = fm && MESES_ES.indexOf(fm[3]) >= 0 ? new Date(+(fm[4] || anio), MESES_ES.indexOf(fm[3]), +fm[2]) : fechaLibre_(flyer.u, anio);
-      resFlyer = { fecha: fFecha, mismaFecha: !!(fFecha && c.fecha && dia_(fFecha) === dia_(c.fecha)), pag: flyer.n };
-      if (fFecha) add(c.fecha && dia_(fFecha) === dia_(c.fecha) ? 'ok' : 'warn', 'Flyer del evento', 'Pag. ' + flyer.n + ': evento ' +
-          (fm ? fm[1] + ' ' : '') + fechaTxt_(fFecha) + ' / contrato ' + fechaTxt_(c.fecha) +
-          (c.fecha && dia_(fFecha) === dia_(c.fecha) ? ' (misma fecha)' : ' -> NO es la fecha del contrato'));
-      else add('warn', 'Flyer del evento', 'Flyer encontrado (pag. ' + flyer.n + ') pero no se pudo leer la fecha. Verificar que sea el ' + fechaTxt_(c.fecha) + '.');
-    }
+  var flyers = de('FLYER').map(function (sg) { var f = leerFlyer_(sg.u, anio, c.fecha); f.n = sg.n; return f; });
+  if (c.descEnganche && !flyers.length) {
+    if (!ae) add('warn', 'Flyer del evento', 'El contrato trae ' + c.descEnganche + '% al enganche y no se encontro el flyer ni una autorizacion para este lote. Revisar a mano.');
+  } else if (flyers.length) {
+    var fl = flyers.filter(function (f) { return f.mismaFecha; })[0] || flyers.filter(function (f) { return f.fecha; })[0] || flyers[0];
+    var otroPct = fl.pct && c.descEnganche && fl.pct !== c.descEnganche;
+    resFlyer = { fecha: fl.fecha, mismaFecha: fl.mismaFecha && !otroPct, pag: fl.n, otroPct: otroPct ? fl.pct : 0, texto: fl.texto };
+    if (!fl.fecha) add('warn', 'Flyer del evento', 'Flyer encontrado (pag. ' + fl.n + ') pero no se pudo leer la fecha. Verificar que sea el ' + fechaTxt_(c.fecha) + '.');
+    else if (!c.descEnganche) add('info', 'Flyer del evento', 'Pag. ' + fl.n + ': evento ' + fl.texto + '. El contrato no trae descuento al enganche.');
+    else add(resFlyer.mismaFecha ? 'ok' : 'warn', 'Flyer del evento', 'Pag. ' + fl.n + ': evento ' + fl.texto + ' / contrato ' + fechaTxt_(c.fecha) +
+          (fl.mismaFecha ? ' (misma fecha)' : ' -> NO es la fecha del contrato') + (fl.duda ? '. ' + fl.duda : '') +
+          (fl.pct ? '. El flyer dice ' + fl.pct + '% sobre el enganche' + (otroPct ? ' y el contrato ' + c.descEnganche + '%: NO coincide' : '') : '') + '.');
   }
 
   var otras = segs.filter(function (s) { return s.tipo === 'OTRO'; }).map(function (s) { return s.n; });
@@ -1842,10 +2136,12 @@ function analizarExpediente(paginas, c, info, hoy, extrasContrato) {
   manual.push('Contrato y pagare firmados');
   checks.filter(function (k) { return k.estado === 'warn'; }).forEach(function (k) { manual.push(k.titulo + ': ' + k.detalle); });
   // ---------- Contrato anexo (sedes distintas de CDMX suben tambien el contrato fisico)
-  var anexo = junta(de('CONTRATO'));
+  var anexo = junta(de('CONTRATO')), cotejo = null;
   var sedeSinAnexo = info && info.sede && SEDES_SIN_CONTRATO_ANEXO.indexOf(norm_(info.sede).trim()) >= 0;
   if (anexo) {
-    compararFoliosAnexo_(de('CONTRATO'), c).forEach(function (k) { checks.push(k); if (k.estado === 'warn') manual.push(k.titulo + ': ' + k.detalle); });
+    var cmpFol = compararFoliosAnexo_(de('CONTRATO'), c);
+    cotejo = cmpFol.cotejo;
+    cmpFol.checks.forEach(function (k) { checks.push(k); if (k.estado === 'warn') manual.push(k.titulo + ': ' + k.detalle); });
     var cmp = compararContratoAnexo_(anexo.u, c);
     add(cmp.faltan.length ? 'warn' : 'ok', 'Contrato anexo vs sistema', 'Pag. ' + anexo.n + ': ' + (cmp.faltan.length ?
         'no se encontro en el anexo (o no coincide): ' + cmp.faltan.join(', ') + '. Comparar a mano contra el contrato del sistema.' +
@@ -1854,7 +2150,7 @@ function analizarExpediente(paginas, c, info, hoy, extrasContrato) {
   } else if (info && info.sede && !sedeSinAnexo)
     add('warn', 'Contrato anexo', 'Sede ' + info.sede + ': no se encontro el contrato anexo en el expediente (solo CDMX no lo anexa). Revisar a mano.');
 
-  return { checks: checks, manual: manual, autorizacion: resAut, flyer: resFlyer, autEnganche: autEng && { pct: autEng.pct, pag: autEng.n }, autTiempo: autTiempo && { pag: autTiempo.n } };
+  return { checks: checks, manual: manual, cotejo: cotejo, auts: auts, flyer: resFlyer, autTiempo: autTiempo && { pag: autTiempo.n } };
 }
 
 /**
@@ -1869,20 +2165,8 @@ function conciliarDescuentos(checksContrato, extras, c, ex) {
   var k = checksContrato.filter(function (x) { return x.titulo === 'Descuentos adicionales'; })[0];
   if (!k) return;
   var cubierto = [], falta = [];
-  (extras || []).forEach(function (pct) {
-    var a = ex.autorizacion;
-    if (a && a.pct === pct && a.vigente) cubierto.push(pct + '% con autorizacion (pag. ' + a.pag + ', vigente hasta ' + fechaTxt_(a.hasta) + ')');
-    else if (a && a.pct === pct) falta.push(pct + '%: la autorizacion (pag. ' + a.pag + ') no cubre la fecha del contrato');
-    else falta.push(pct + '%: no se encontro autorizacion de ese porcentaje');
-  });
-  if (c.descEnganche) {
-    var f = ex.flyer;
-    if (ex.autEnganche && ex.autEnganche.pct === c.descEnganche) cubierto.push(c.descEnganche + '% al enganche con autorizacion (pag. ' + ex.autEnganche.pag + ')');
-    else if (f && f.mismaFecha) cubierto.push(c.descEnganche + '% al enganche con flyer del ' + fechaTxt_(f.fecha) + ' (pag. ' + f.pag + ')');
-    else if (f && f.fecha) falta.push(c.descEnganche + '% al enganche: el flyer (pag. ' + f.pag + ') es del ' + fechaTxt_(f.fecha) + ', no del ' + fechaTxt_(c.fecha));
-    else if (f) falta.push(c.descEnganche + '% al enganche: no se pudo leer la fecha del flyer (pag. ' + f.pag + ')');
-    else falta.push(c.descEnganche + '% al enganche: no se encontro flyer del evento');
-  }
+  (extras || []).forEach(function (pct) { var z = respaldoExtra_(pct, c, ex); (z.ok ? cubierto : falta).push(pct + '%: ' + z.texto); });
+  if (c.descEnganche) { var z = respaldoEnganche_(c, ex); (z.ok ? cubierto : falta).push(c.descEnganche + '% al enganche: ' + z.texto); }
   if (!falta.length) {
     k.estado = 'ok';
     k.detalle = 'Justificado en el expediente: ' + cubierto.join('; ') + '.';
@@ -1902,6 +2186,55 @@ function montoTexto_(s) {
 }
 
 // Busca una fecha en texto libre: 2026-11-14 | 30 Octubre 2026 | Oct 30, 2026 | 30/10/2026 | 30 DE OCTUBRE
+/** Con que documento del expediente se justifica un descuento extra al total. */
+function respaldoExtra_(pct, c, ex) {
+  var l = ex.auts.filter(function (x) { return x.tipo === 'DESC' && x.pct === pct; }), mias = l.filter(function (x) { return !x.ajena; });
+  var a = mias.filter(function (x) { return x.vigente; })[0];
+  if (a) return { ok: true, texto: 'autorizacion (pag. ' + a.n + ')' + txtVigencia_(a) };
+  if (mias.length) return { ok: false, texto: 'la autorizacion (pag. ' + mias[0].n + ',' + txtVigencia_(mias[0]) + ') no cubre la fecha del contrato' };
+  if (l.length) return { ok: false, texto: 'la autorizacion (pag. ' + l[0].n + ') es para otros clientes' };
+  return { ok: false, texto: 'no se encontro autorizacion de ese porcentaje' };
+}
+/** El descuento al enganche (especial de evento) se justifica con el flyer del mismo dia o con una autorizacion para este lote. */
+function respaldoEnganche_(c, ex) {
+  var l = ex.auts.filter(function (x) { return x.tipo === 'ENGANCHE' && x.pct === c.descEnganche; });
+  var a = l.filter(function (x) { return !x.ajena && x.vigente; })[0], f = ex.flyer;
+  if (f && f.mismaFecha) return { ok: true, texto: 'flyer del ' + fechaTxt_(f.fecha) + ' (pag. ' + f.pag + '), misma fecha del contrato' };
+  if (a) return { ok: true, texto: 'autorizacion (pag. ' + a.n + ')' + (a.menciona ? ', este lote si aparece' : txtVigencia_(a)) };
+  if (f && f.otroPct) return { ok: false, texto: 'el flyer (pag. ' + f.pag + ') dice ' + f.otroPct + '%' };
+  if (f && f.fecha) return { ok: false, texto: 'el flyer (pag. ' + f.pag + ') es ' + f.texto + ' y el contrato del ' + fechaTxt_(c.fecha) };
+  if (f) return { ok: false, texto: 'no se pudo leer la fecha del flyer (pag. ' + f.pag + '): debe ser ' + fechaTxt_(c.fecha) };
+  if (l.length) return { ok: false, texto: 'la autorizacion (pag. ' + l[0].n + ') ' + (l[0].ajena ? 'es para otros clientes; este lote no aparece' : 'no es de la fecha del contrato') };
+  return { ok: false, texto: 'no se encontro flyer del evento ni autorizacion' };
+}
+
+/** Cuadro "Descuentos" de la ventana: cada descuento del contrato, que es, cuanto vale y con que se justifica. */
+function filasDescuentos_(c, plan, extras, engPct, ex) {
+  var et = etiquetasDescuento_(c), quedan = extras.slice(), base = c.precio || 0, filas = [];
+  // los extras se cuentan desde el final: el descuento del plan va primero (p. ej. 5% del plan + 5% extra)
+  var esExtra = c.descTotal.map(function () { return false; });
+  for (var i = c.descTotal.length - 1; i >= 0; i--) { var q = quedan.indexOf(c.descTotal[i]); if (q >= 0) { esExtra[i] = true; quedan.splice(q, 1); } }
+  c.descTotal.forEach(function (pct, i) {
+    var e = et[i], monto = base * pct / 100, f = { pct: pct, sobre: 'al total', monto: base ? pesos_(monto) : '' };
+    base -= monto;
+    var fuera = e && e.tipo === 'VIGENCIA' && c.fecha && (dia_(c.fecha) < dia_(e.ini) || dia_(c.fecha) > dia_(e.fin));
+    f.que = !e ? (esExtra[i] ? 'Descuento extra' : 'Del plan') : e.tipo === 'PLAN' ? 'Del plan' : e.tipo === 'BUENFIN' ? 'Extra Buen Fin' :
+      e.tipo === 'VIGENCIA' ? 'Promocion del ' + fechaTxt_(e.ini) + ' al ' + fechaTxt_(e.fin) : e.texto;
+    if (fuera) { f.estado = 'error'; f.respaldo = 'El contrato (' + fechaTxt_(c.fecha) + ') esta fuera de las fechas de la promocion'; }
+    else if (!esExtra[i]) { f.estado = plan ? 'ok' : 'warn'; f.respaldo = plan ? 'Viene en el plan de ventas de ' + plan.mes : 'Falta cargar el plan de ' + (c.planMes || 'ese mes') + ' para confirmarlo'; }
+    else if (!ex) { f.estado = ''; f.respaldo = 'Sube el expediente (paso 2): falta la autorizacion'; }
+    else { var z = respaldoExtra_(pct, c, ex); f.estado = z.ok ? 'ok' : 'warn'; f.respaldo = z.texto; }
+    filas.push(f);
+  });
+  if (c.descEnganche) {
+    var g = { pct: c.descEnganche, sobre: 'al enganche', que: 'Especial de evento', monto: base && engPct ? pesos_(base * engPct / 100 * c.descEnganche / 100) : '' };
+    if (!ex) { g.estado = ''; g.respaldo = 'Sube el expediente (paso 2): falta el flyer o la autorizacion'; }
+    else { var y = respaldoEnganche_(c, ex); g.estado = y.ok ? 'ok' : 'warn'; g.respaldo = y.texto; }
+    filas.push(g);
+  }
+  return filas;
+}
+
 function fechaLibre_(t, anioDefault) {
   var u = norm_(t), m;
   if ((m = u.match(/(\d{4})-(\d{2})-(\d{2})/))) return new Date(+m[1], +m[2] - 1, +m[3]);
@@ -2223,6 +2556,8 @@ var HTML_VALIDAR = String.raw`<!DOCTYPE html><html><head><base target="_top"><me
   </div>
 </div>
 
+<div id="folios"></div>
+<div id="descuentos"></div>
 <div id="revision"></div>
 <div id="manual"></div>
 
@@ -2231,6 +2566,7 @@ var HTML_VALIDAR = String.raw`<!DOCTYPE html><html><head><base target="_top"><me
   <div class="fila" style="margin-bottom:8px">
     <label class="campo">Fecha de contrato<input type="text" id="fecha" placeholder="dd/mm/aaaa" style="width:130px"></label>
     <label class="campo">Precio neto<input type="text" id="precio" placeholder="0.00" style="width:130px"></label>
+    <label class="campo">Memorial (urna)<select id="memorial" style="width:170px"><option value="">(elige)</option><option>N/A</option><option>SI - Proyecto</option><option>SI - Residencia</option></select></label>
   </div>
   <label class="campo">Motivo de rechazo <span style="font-weight:normal;color:#888">(solo si vas a rechazar; ya viene prellenado con lo que no coincide y lo puedes editar)</span><textarea id="motivo"></textarea></label>
 </div>
@@ -2272,7 +2608,7 @@ function analizar(){
 }
 document.getElementById("pdf").addEventListener("change", function(ev){
   var f = ev.target.files[0]; if (!f) return;
-  msg("Leyendo el contrato...", "info"); document.getElementById("revision").innerHTML = "";
+  msg("Leyendo el contrato...", "info"); document.getElementById("revision").innerHTML = ""; document.getElementById("folios").innerHTML = ""; document.getElementById("descuentos").innerHTML = "";
   leerPdf(f).then(function(paginas){
     paginasContrato = paginas.map(itemsATexto);              // todas las hojas: folio y codigo al margen
     textoContrato = paginasContrato.slice(0, 2).join("\n");  // datos del contrato: pags. 1 y 2
@@ -2294,6 +2630,72 @@ function obtenerOcr(){
 }
 function leerConOcr(img){ return obtenerOcr().then(function(s){ return s.addJob("recognize", img); }); }
 window.addEventListener("load", function(){ setTimeout(function(){ prepararPdf(); obtenerOcr().catch(function(){}); }, 400); });
+// Hoja de contrato escaneada: el codigo va vertical en la orilla derecha y el folio chico arriba; se leen aparte, girados y mas grandes.
+function leerOrilla(p){
+  var ancho = p.getViewport({scale: 1}).width;
+  var vp = p.getViewport({scale: Math.min(4, 2600 / ancho)}), cv = document.createElement("canvas");   // tope: una foto enorme no debe trabar el navegador
+  cv.width = vp.width; cv.height = vp.height;
+  return p.render({canvasContext: cv.getContext("2d"), viewport: vp}).promise.then(function(){
+    function recorte(x, y, w, h, giro){
+      var c = document.createElement("canvas"), g = c.getContext("2d"), m = 40;
+      c.width = (giro ? h : w) + 2 * m; c.height = (giro ? w : h) + 2 * m;
+      g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height);
+      g.translate(c.width / 2, c.height / 2); if (giro) g.rotate(Math.PI / 2);
+      g.drawImage(cv, x, y, w, h, -w / 2, -h / 2, w, h);
+      return c;
+    }
+    var W = cv.width, H = cv.height;
+    return Promise.all([leerConOcr(recorte(W * 0.6, 0, W * 0.4, H * 0.14, false)), leerConOcr(recorte(W * 0.935, H * 0.2, W * 0.065, H * 0.6, true))]);
+  }).then(function(r){ return {arriba: r[0].data.text, margen: r[1].data.text.replace(/\s+/g, " ")}; });
+}
+// Hoja de papel (fondo casi todo claro) o foto/flyer (fondo de color)
+function esPapel(cv){
+  var c = document.createElement("canvas"), g = c.getContext("2d"), n = 0; c.width = 60; c.height = 80;
+  g.drawImage(cv, 0, 0, 60, 80);
+  for (var i = 0, a = g.getImageData(0, 0, 60, 80).data; i < a.length; i += 4) if (Math.min(a[i], a[i + 1], a[i + 2]) > 150) n++;
+  return n / 4800 > 0.6;
+}
+// Hoja tamano carta/oficio: puede ser del contrato. Se busca el codigo en la orilla y el folio arriba;
+// si no aparecen y tampoco es texto del contrato, la hoja sigue su revision normal.
+function hojaContrato(p, t1, prop, cv){
+  if (!(prop > 1.2 && prop < 1.75) || !(esPapel(cv) || /SOLICITUD DE CONTRATO|PLAN CONTRATADO|DECLARACIONES|PAGAR[EÉ]|EL OPERADOR|EL USUARIO|FOLIO/i.test(t1))) return {texto: t1, fuente: "ocr"};
+  return leerOrilla(p).then(function(o){
+    var esContrato = /SOLICITUD DE CONTRATO|PLAN CONTRATADO|DECLARACIONES|PAGAR[EÉ]|EL OPERADOR|EL USUARIO/i.test(t1) && t1.replace(/\s/g, "").length > 700;
+    var hayCodigo = o.margen.split(/\s+/).some(function(x){ return /^[0-9a-foqilszgt|!]{20,28}$/i.test(x) && /\d/.test(x); });
+    var hayFolio = /F[O0][L1I][I1L][O0]\W{0,3}[A-Z]{4,8}\W{0,3}\d{1,6}\b/.test(o.arriba);
+    return {texto: esContrato || hayCodigo || hayFolio ? t1 + "\n" + o.arriba + "\n[MARGEN] " + o.margen : t1, fuente: "ocr"};
+  });
+}
+// ---------- Flyer: letras blancas, grandes y estilizadas sobre dibujos. El lector de texto se confunde con el dibujo, asi que
+// se lee otra vez dejando solo lo blanco (las letras) en negro sobre fondo limpio, y en tamano chico. Se detiene al leer la fecha.
+var RE_FLYER = /INVITA|EVENTO|COFFEE|\bBREAK|CONFIRMA ASISTENCIA|HORARIO\W|\d{1,2}[:.]\d{2}\s*[AP]\.?\s?M\.?\s?A\s?[\dS]/i;
+var RE_OTRO_DOC = /ELECTORAL|\bVOTAR|[I1]DMEX|[A-Z0-9]<<[A-Z0-9]|EXPEDIDO EN|TIC[KM]ET|SUCURSAL|COMPROBANTE|TRANSFER|IMPORTE|AUTORIZ|SOLICITUD|CONTRATO|PAGAR[EÉ]|CL[AÁ]USULA|REFERENCIA|RETIRO|PASSPORT|PASAPORTE|RESIDEN|LICENSE|CURP|\[MARGEN\]/i;
+var RE_FECHA_FLYER = /\d{1,2}\s*(?:DE\s*)?(?:ENERO|FEBRERO|MARZO|ABRIL|MAYO|JUNIO|JULIO|AGOSTO|SEPTIEMBRE|OCTUBRE|NOVIEMBRE|DICIEMBRE)/i;
+var RE_DIA_FLYER = /(?:LUNES|MARTES|MI[EÉ]RCOLES|JUEVES|VIERNES|S[AÁ]BADO|DOMINGO)\W{0,4}\d{1,2}\s*(?:DE\s*)?(?:ENERO|FEBRERO|MARZO|ABRIL|MAYO|JUNIO|JULIO|AGOSTO|SEPTIEMBRE|OCTUBRE|NOVIEMBRE|DICIEMBRE)/i;
+function versionFlyer(cv, ancho, blanco, desde){          // blanco = brillo minimo para contar como letra; 0 = tal cual
+  var y0 = Math.round(cv.height * (desde || 0)), alto = cv.height - y0, k = ancho / cv.width, c = document.createElement("canvas"), g = c.getContext("2d");
+  c.width = ancho; c.height = Math.round(alto * k);
+  g.imageSmoothingQuality = "high"; g.drawImage(cv, 0, y0, cv.width, alto, 0, 0, c.width, c.height);
+  if (blanco) {
+    var im = g.getImageData(0, 0, c.width, c.height), a = im.data;
+    for (var i = 0; i < a.length; i += 4) { var v = Math.min(a[i], a[i + 1], a[i + 2]) >= blanco ? 0 : 255; a[i] = a[i + 1] = a[i + 2] = v; }
+    g.putImageData(im, 0, 0);
+  }
+  return c;
+}
+function leerFlyer(cv, t1, seguro){
+  var pasadas = seguro ? [[500, 0, 0], [1100, 200, 0.5], [1100, 165, 0.5], [1100, 225, 0.5], [700, 185, 0.5]] : [[1100, 200, 0.5]], txt = t1;
+  function listo(){ return RE_DIA_FLYER.test(txt); }
+  function sigue(i){
+    if (i >= pasadas.length || listo() || (i >= 3 && RE_FECHA_FLYER.test(txt))) return Promise.resolve(seguro || RE_FECHA_FLYER.test(txt) || RE_FLYER.test(txt) ? txt + "\n[FLYER]" : "");
+    return leerConOcr(versionFlyer(cv, pasadas[i][0], pasadas[i][1], pasadas[i][2])).then(function(r){
+      txt += "\n" + r.data.text;
+      if (!seguro && RE_FLYER.test(r.data.text) && !RE_FECHA_FLYER.test(txt)) { seguro = true; pasadas = pasadas.concat([[500, 0, 0], [1100, 165, 0.5], [700, 185, 0.5]]); }
+      return sigue(i + 1);
+    });
+  }
+  return sigue(0);
+}
 function leerPaginaExp(doc, i){
   return doc.getPage(i).then(function(p){
     return p.getTextContent().then(function(tc){
@@ -2305,14 +2707,12 @@ function leerPaginaExp(doc, i){
         .then(function(){ return leerConOcr(cv); })
         .then(function(r){
           var t1 = r.data.text;
-          // Flyer: la fecha grande y estilizada se lee mejor en imagen chica (~500 px). Segunda pasada.
-          var esFlyer = /INVITA|EVENTO/i.test(t1);
-          var conFecha = /(LUNES|MARTES|MI.RCOLES|JUEVES|VIERNES|S.BADO|DOMINGO)\W{0,3}\d{1,2}\s*DE/i.test(t1);
-          if (!esFlyer || conFecha) return {texto: t1, fuente: "ocr"};
-          var chico = document.createElement("canvas"), k = 500 / cv.width;
-          chico.width = 500; chico.height = Math.round(cv.height * k);
-          chico.getContext("2d").drawImage(cv, 0, 0, chico.width, chico.height);
-          return leerConOcr(chico).then(function(r2){ return {texto: t1 + "\n" + r2.data.text, fuente: "ocr"}; });
+          // ¿Flyer? Se reconoce por sus frases o porque es una imagen vertical sin texto de ningun otro documento.
+          var prop = cv.height / cv.width, esFlyer = RE_FLYER.test(t1) && !RE_OTRO_DOC.test(t1);
+          if (esFlyer || (prop > 1.2 && !RE_OTRO_DOC.test(t1) && !esPapel(cv))) return leerFlyer(cv, t1, esFlyer).then(function(t2){
+            return {texto: t2 || t1, fuente: "ocr"};
+          });
+          return hojaContrato(p, t1, prop, cv);
         });
     });
   });
@@ -2352,6 +2752,8 @@ function mostrar(r){
   msg(nErr ? "&#10008; <b>" + nErr + " punto(s) NO coinciden</b>: se sugiere RECHAZAR. El motivo ya quedó escrito en el paso 3." :
       (nWarn ? "&#9888; Montos y datos correctos. Hay <b>" + nWarn + " punto(s)</b> que debes verificar tú en el expediente." : "&#10004; <b>Todo coincide.</b>"), nErr ? "err" : (nWarn ? "warnm" : "ok"));
   filtroRev = (nErr + nWarn) ? "revisar" : "todo";
+  pintarFolios(r.folios);
+  pintarDescuentos(r.descuentos || []);
   pintarRevision();
   var m = "<div class='paso'><h3>&#9997; " + (r.conExpediente ? "Pendiente de revisar a mano" : "Revisar a mano en el expediente <span class='sin' style='font-weight:normal;font-size:12px'>(o sube el PDF del expediente en el paso 2)</span>") +
           " <span class='et' id='cuenta' style='margin-left:auto'></span></h3><p class='ayuda'>Márcalos conforme los revises. Si validas con alguno sin marcar, te lo preguntará.</p>";
@@ -2360,9 +2762,37 @@ function mostrar(r){
   contarManual();
   document.getElementById("fecha").value = r.sugerido.fechaContrato || "";
   document.getElementById("precio").value = r.sugerido.precioNeto || "";
+  document.getElementById("memorial").value = r.sugerido.memorial || "";
   document.getElementById("motivo").value = r.motivo || "";
   document.getElementById("paso3").className = "paso hecho";
   document.getElementById("pieTxt").innerHTML = nErr ? "Sugerencia: <b style='color:#b42318'>Rechazar</b>" : "Sugerencia: <b style='color:#1e7d3a'>Validar</b>" + (nWarn ? " (después de revisar lo amarillo)" : "");
+}
+// Cuadro de descuentos: cada uno con lo que lo justifica
+function pintarDescuentos(l){
+  var d = document.getElementById("descuentos"), TXT = {ok: "Justificado", error: "NO aplica", warn: "Revisar a mano"}, COL = {ok: "#1e7d3a", error: "#b42318", warn: "#9a6700"};
+  if (!l.length) { d.innerHTML = "<div class='paso'><h3>&#127991; Descuentos</h3><span class='sin'>Este contrato no trae descuentos.</span></div>"; return; }
+  var h = "<div class='paso'><h3>&#127991; Descuentos: ¿con qué se justifica cada uno?</h3><div class='caja'><table><tr><th>Descuento</th><th>Qué es</th><th>Con qué se justifica</th><th>Resultado</th></tr>";
+  l.forEach(function(x){
+    h += "<tr class='r-" + (x.estado || "info") + "'><td style='white-space:nowrap'><b>" + x.pct + "%</b> " + esc(x.sobre) + (x.monto ? "<br><small>" + esc(x.monto) + "</small>" : "") + "</td><td>" + esc(x.que) + "</td><td>" + esc(x.respaldo.charAt(0).toUpperCase() + x.respaldo.slice(1)) + "</td><td style='white-space:nowrap'>" +
+      (x.estado ? "<span class='ico " + x.estado + "'>" + ICON[x.estado] + "</span> <b style='color:" + COL[x.estado] + "'>" + TXT[x.estado] + "</b>" : "<span class='sin'>Sin revisar</span>") + "</td></tr>";
+  });
+  d.innerHTML = h + "</table></div></div>";
+}
+// Cuadro de folios: siempre a la vista, coincidan o no
+function pintarFolios(f){
+  var d = document.getElementById("folios"); if (!f) { d.innerHTML = ""; return; }
+  var TXT = {ok: "Coincide", error: "NO coincide", warn: "Revisar a mano"}, COL = {ok: "#1e7d3a", error: "#b42318", warn: "#9a6700"};
+  var falta = f.situacion === "SIN_EXPEDIENTE" ? "Falta el expediente (paso 2)" : f.situacion === "SIN_ANEXO" ? "No encontré el contrato en el expediente" : "No se leyó";
+  var h = "<div class='paso'><h3>&#128279; Folios: ¿es el mismo contrato en los dos archivos?</h3><div class='caja'><table><tr><th></th><th>Contrato (paso 1)</th><th>Expediente (paso 2)</th><th>Resultado</th></tr>";
+  f.filas.forEach(function(x){
+    var grupos = {}, orden = [];
+    x.hojas.forEach(function(k){ if (!grupos[k.visto]) { grupos[k.visto] = {p: [], e: k.estado}; orden.push(k.visto); } grupos[k.visto].p.push(k.n); });
+    var anexo = orden.map(function(v){ return "<b style='color:" + COL[grupos[v].e] + "'>" + esc(v) + "</b> <small>(pág. " + grupos[v].p.join(", ") + ")</small>"; }).join("<br>") || "<span class='sin'>" + falta + "</span>";
+    var sis = (x.sistema ? "<b>" + esc(x.sistema) + "</b>" : "<span class='sin'>No claro</span>") + (x.sistemaEstado !== "ok" ? "<br><small style='color:" + COL[x.sistemaEstado] + "'>" + esc(x.sistemaDetalle) + "</small>" : "");
+    var res = x.estado ? "<span class='ico " + x.estado + "'>" + ICON[x.estado] + "</span> <b style='color:" + COL[x.estado] + "'>" + TXT[x.estado] + "</b>" : "<span class='sin'>Sin comparar</span>";
+    h += "<tr class='r-" + (x.estado || "info") + "'><td class='tit'>" + esc(x.que) + "</td><td>" + sis + "</td><td>" + anexo + "</td><td style='white-space:nowrap'>" + res + "</td></tr>";
+  });
+  d.innerHTML = h + "</table></div></div>";
 }
 function pintarRevision(){
   var r = ultimaRev; if (!r) return;
@@ -2391,6 +2821,7 @@ function guardar(accion){
   if (!actual) return;
   if (accion === "VALIDADO" && document.querySelectorAll("#manual input[type=checkbox]:not(:checked)").length &&
       !confirm("Hay revisiones a mano sin marcar. ¿Validar de todos modos?")) return;
+  if (accion === "VALIDADO" && !document.getElementById("memorial").value) { msg("Elige MEMORIAL en el paso 3: N/A, por proyecto o por residencia.", "warnm"); document.getElementById("memorial").focus(); return; }
   if (accion === "RECHAZO" && document.getElementById("motivo").value.trim().length < 5) { msg("Para rechazar escribe el motivo en el paso 3.", "warnm"); document.getElementById("motivo").focus(); return; }
   document.getElementById("btnVal").disabled = true; document.getElementById("btnRech").disabled = true;
   msg(accion === "VALIDADO" ? "Guardando VALIDADO en EXPEDIENTES (y CONCENTRADO)..." : "Guardando RECHAZO en EXPEDIENTES y RECHAZOS...", "info");
@@ -2400,7 +2831,7 @@ function guardar(accion){
       if (actual) { actual.estatus = accion; pintarFila(actual); document.getElementById("btnVal").disabled = true; document.getElementById("btnRech").disabled = true; }
     })
     .withFailureHandler(function(e){ msg("Error: " + esc(e.message), "err"); document.getElementById("btnVal").disabled = false; document.getElementById("btnRech").disabled = false; })
-    .guardarResultado(actual.fila, actual.lote, accion, document.getElementById("fecha").value, document.getElementById("precio").value, document.getElementById("motivo").value);
+    .guardarResultado(actual.fila, actual.lote, accion, document.getElementById("fecha").value, document.getElementById("precio").value, document.getElementById("motivo").value, document.getElementById("memorial").value);
 }
 </script></body></html>`;
 

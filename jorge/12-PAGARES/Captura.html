@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html>
+<head>
+<base target="_top">
+<style>
+  body { font: 13px Arial, sans-serif; margin: 0; color: #222; }
+  .wrap { padding: 10px 14px 70px; }
+  h3 { margin: 14px 0 6px; padding: 4px 8px; background: #1f3864; color: #fff; font-size: 13px; border-radius: 3px; }
+  h3.pg { background: #7a4b00; }
+  .g { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px 12px; }
+  .s2 { grid-column: span 2; } .s4 { grid-column: span 4; }
+  label { display: block; font-size: 11px; color: #555; margin-bottom: 2px; }
+  label .o { color: #c00000; }
+  input, select, textarea { width: 100%; box-sizing: border-box; padding: 5px; border: 1px solid #bbb; border-radius: 3px; font: 13px Arial; }
+  textarea { resize: vertical; }
+  input[readonly] { background: #f1f1f1; font-weight: bold; }
+  .auto { background: #fff8d6 !important; }
+  .pega { border: 2px dashed #1a73e8; background: #eef4fe; padding: 8px 10px; border-radius: 4px; }
+  .pega label { font-size: 12px; font-weight: bold; color: #1f3864; }
+  .det { font-size: 12px; margin-top: 4px; min-height: 16px; }
+  .det.ok { color: #1e7b34; } .det.no { color: #8a6d00; }
+  #pagare { display: none; border: 1px solid #e0c48a; padding: 0 8px 10px; border-radius: 4px; background: #fffaf0; }
+  .bar { position: fixed; bottom: 0; left: 0; right: 0; background: #f7f7f7; border-top: 1px solid #ddd; padding: 8px 14px; display: flex; gap: 10px; align-items: center; }
+  button { padding: 8px 16px; border: 0; border-radius: 3px; cursor: pointer; font-weight: bold; }
+  #guardar { background: #1a73e8; color: #fff; } #guardar:disabled { background: #9bbcf0; }
+  #cerrar { background: #e0e0e0; }
+  #msg { flex: 1; font-size: 12px; }
+  #msg.err { color: #c00000; } #msg.ok { color: #1e7b34; font-weight: bold; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div id="cargando">Cargando listas…</div>
+  <form id="f" style="display:none" autocomplete="off">
+
+    <div class="pega">
+      <label>Pega aquí el ticket completo del helpdesk (Ctrl+A, Ctrl+C). Si es pagaré, pega después aquí mismo el renglón de BI.</label>
+      <textarea id="pegar" rows="3" placeholder="Ctrl+V"></textarea>
+      <div id="det" class="det"></div>
+    </div>
+
+    <h3>1 · Ticket</h3>
+    <div class="g">
+      <div class="s4">
+        <label>Asunto <span class="o">*</span></label>
+        <textarea id="asunto" rows="2" placeholder="Ej.: CMLJAL EUCALIPTO 071: NOMBRE DEL CLIENTE."></textarea>
+      </div>
+      <div><label>Folio <span class="o">*</span></label><input id="folio" inputmode="numeric" placeholder="109382"></div>
+      <div><label>Fecha <span class="o">*</span></label><input id="fecha" type="date"></div>
+      <div><label>Tipo de solicitud <span class="o">*</span></label><select id="tipo"></select></div>
+      <div><label>Tipo de proyecto <span class="o">*</span></label><select id="tipoProyecto"></select></div>
+      <div><label>Estatus <span class="o">*</span></label><select id="estatus"></select></div>
+      <div><label>Prioridad <span class="o">*</span></label><select id="prioridad"></select></div>
+      <div><label>Agente <span class="o">*</span></label><select id="agente"></select></div>
+      <div><label>Sede</label><input id="sede" list="dlSede"></div>
+      <div><label>Fecha de seguimiento</label><input id="fechaSeguimiento" type="date"></div>
+      <div><label>Fecha última respuesta PV</label><input id="fechaRespuesta" type="date"></div>
+    </div>
+
+    <h3>2 · Lote</h3>
+    <div class="g">
+      <div class="s2"><label>Condominio (escribe para buscar)</label><input id="condominio" list="dlCond" placeholder="CMLJAL-EUCALIPTO-HABITACIONAL"></div>
+      <div><label>Número de lote</label><input id="numero" inputmode="numeric" placeholder="71"></div>
+      <div><label>Lote (se arma solo)</label><input id="lote" readonly></div>
+      <div class="s4"><label>Solicitud (lo que piden)</label><textarea id="solicitud" rows="2"></textarea></div>
+      <div class="s2"><label>Comentarios</label><input id="comentarios"></div>
+      <div><label>Incidencia</label><select id="incidencia"></select></div>
+      <div><label>Incidencia Contraloría</label><input id="incidenciaContraloria"></div>
+    </div>
+
+    <div id="pagare">
+      <h3 class="pg">3 · Datos del pagaré (van a PARA CONTROL)</h3>
+      <div class="g">
+        <div><label>Referencia</label><input id="referencia" inputmode="numeric" placeholder="0000000000"></div>
+        <div class="s2"><label>Nombre del titular <span class="o">*</span></label><input id="titular"></div>
+        <div><label>Motivo <span class="o">*</span></label><select id="motivo"></select></div>
+        <div><label>Sede Postventa a la que se envía <span class="o">*</span></label><select id="sedePV"></select></div>
+        <div class="s2"><label>Responsable de Postventa que solicita <span class="o">*</span></label><input id="responsablePV" list="dlResp"></div>
+        <div><label>Fecha de solicitud a archivo</label><input id="fechaArchivo" type="date"></div>
+        <div class="s4"><label>Colaborador de Contraloría <span class="o">*</span></label><select id="colaborador"></select></div>
+      </div>
+    </div>
+
+    <datalist id="dlCond"></datalist><datalist id="dlSede"></datalist><datalist id="dlResp"></datalist>
+  </form>
+</div>
+
+<div class="bar">
+  <button id="guardar" type="button" disabled>Guardar y capturar otro</button>
+  <button id="cerrar" type="button">Cerrar</button>
+  <div id="msg"></div>
+</div>
+
+<script>
+  const TIPO_PAGARE = 'SOLICITUD DE PAGARE';
+  let D = null, prefijo = {}, manual = {};
+  const $ = id => document.getElementById(id);
+
+  function opciones(sel, valores, vacio) {
+    const s = $(sel); s.innerHTML = '';
+    if (vacio !== undefined) s.appendChild(new Option(vacio, ''));
+    valores.forEach(v => s.appendChild(new Option(v, v)));
+  }
+  function lista(dl, valores) {
+    const d = $(dl); d.innerHTML = '';
+    valores.forEach(v => { const o = document.createElement('option'); o.value = v; d.appendChild(o); });
+  }
+
+  google.script.run.withSuccessHandler(iniciar).withFailureHandler(e => { $('cargando').textContent = e.message; }).datosVentana();
+
+  function iniciar(datos) {
+    D = datos;
+    D.catalogo.forEach(r => prefijo[r[0]] = r[2]);
+    opciones('tipo', D.listas.tipos, '— elige —');
+    opciones('tipoProyecto', D.listas.tipoProyecto);
+    opciones('estatus', D.listas.estatus);
+    opciones('prioridad', D.listas.prioridad);
+    opciones('agente', D.agentes, '— elige —');
+    opciones('incidencia', D.listas.incidencias, '');
+    opciones('motivo', D.listas.motivos, '— elige —');
+    opciones('sedePV', D.listas.sedesPV, '— elige —');
+    opciones('colaborador', D.listas.colaboradores, '— elige —');
+    lista('dlCond', D.catalogo.map(r => r[0]));
+    lista('dlSede', D.listas.sedesTicket);
+    lista('dlResp', D.listas.responsablesPV);
+    limpiar();
+    $('cargando').style.display = 'none'; $('f').style.display = 'block'; $('guardar').disabled = false;
+    $('pegar').focus();
+  }
+
+  function limpiar() {
+    turno++; clearTimeout(espera);
+    ['pegar', 'asunto', 'folio', 'condominio', 'numero', 'lote', 'solicitud', 'comentarios', 'incidenciaContraloria',
+     'referencia', 'titular', 'responsablePV'].forEach(id => $(id).value = '');
+    document.querySelectorAll('.auto').forEach(e => e.classList.remove('auto'));
+    ['tipo', 'incidencia', 'motivo', 'sedePV'].forEach(id => $(id).value = '');
+    ['fecha', 'fechaSeguimiento', 'fechaRespuesta', 'fechaArchivo'].forEach(id => $(id).value = D.hoy);
+    $('tipoProyecto').value = 'TERRENOS'; $('estatus').value = 'ABIERTO'; $('prioridad').value = 'NORMAL';
+    $('agente').value = D.usuario.agente; $('colaborador').value = D.usuario.colaborador;
+    manual = {}; $('det').textContent = ''; $('det').className = 'det';
+    mostrarPagare();
+  }
+
+  function armarLote() {
+    const p = prefijo[$('condominio').value.trim()];
+    const n = parseInt($('numero').value, 10);
+    let clave = p || '';
+    if ($('tipoProyecto').value === 'OOAM') clave = clave.replace(/H$/, 'O');
+    if ($('tipoProyecto').value === 'SEGUROS') clave = clave.replace(/H$/, 'S');
+    $('lote').value = (p && n >= 1 && n <= 999) ? clave + '-' + String(n).padStart(3, '0') : '';
+    $('condominio').style.borderColor = ($('condominio').value && !p) ? '#c00000' : '';
+  }
+
+  function mostrarPagare() {
+    const es = $('tipo').value === TIPO_PAGARE;
+    $('pagare').style.display = es ? 'block' : 'none';
+    if (es && !$('solicitud').value) $('solicitud').value = 'PAGARÉ';
+  }
+
+  // ---- autollenado desde lo pegado ----
+  const CAMPOS_AUTO = ['folio', 'asunto', 'fecha', 'prioridad', 'tipo', 'tipoProyecto', 'condominio', 'numero', 'titular',
+    'motivo', 'sedePV', 'responsablePV', 'agente', 'colaborador', 'referencia'];
+  let espera = null, turno = 0;
+  const programar = id => { clearTimeout(espera); espera = setTimeout(() => leer(id), 500); };
+  $('pegar').addEventListener('input', () => programar('pegar'));
+  $('asunto').addEventListener('input', () => { if (!$('folio').value) programar('asunto'); });
+
+  function leer(origen) {
+    const txt = $(origen).value;
+    if (txt.trim().length < 8) return;
+    const mio = ++turno;
+    detalle('Leyendo…', '');
+    google.script.run.withSuccessHandler(r => {
+      if (mio !== turno) return;                      // ya se pegó otra cosa o se guardó
+      const c = r.campos;
+      if (!r.fuentes.length) {
+        detalle(r.avisos.join('  ') || 'No reconocí datos en ese texto. Copia el ticket completo o el renglón de BI.', 'no');
+        return;
+      }
+      const folioAntes = $('folio').value.replace(/\D/g, '');
+      if (c.folio && folioAntes && c.folio !== folioAntes) limpiar();   // es otro ticket: no mezclar datos
+      if (c.motivoSugerido && !$('motivo').value) c.motivo = c.motivoSugerido;
+      CAMPOS_AUTO.forEach(id => { if (c[id]) poner(id, c[id]); });
+      if (c.tipo) { alCambiarTipo(); if (!$('solicitud').value) $('solicitud').value = $('tipo').value; }
+      armarLote();
+      if (origen === 'pegar') $('pegar').value = '';  // trae teléfono y correo del cliente: no se conserva
+      const faltan = $('tipo').value === TIPO_PAGARE && !$('referencia').value ? '  Falta la referencia: pega el renglón de BI.' : '';
+      detalle(`✔ Leí: ${r.fuentes.join(' + ')}. Confirma lo amarillo.${faltan}  ${r.avisos.join('  ')}`, r.avisos.length ? 'no' : 'ok');
+    }).withFailureHandler(e => { if (mio === turno) detalle(e.message, 'no'); })
+      .leerPegado(txt, { lote: $('lote').value, folio: $('folio').value.replace(/\D/g, '') });
+  }
+  function detalle(t, c) { $('det').textContent = t; $('det').className = 'det ' + c; }
+  function poner(id, valor) {           // nunca pisa lo que la persona escribió o eligió
+    if (manual[id]) return;
+    const antes = $(id).value;
+    $(id).value = valor;
+    if ($(id).value !== valor) { $(id).value = antes; return; }   // no existe esa opción en la lista
+    $(id).classList.add('auto');
+  }
+  CAMPOS_AUTO.forEach(id => ['input', 'change'].forEach(ev => $(id).addEventListener(ev, () => {
+    manual[id] = $(id).value !== ''; $(id).classList.remove('auto');
+  })));
+
+  ['condominio', 'numero', 'tipoProyecto'].forEach(id => $(id).addEventListener('input', armarLote));
+  $('tipoProyecto').addEventListener('change', armarLote);
+  $('tipo').addEventListener('change', alCambiarTipo);
+  function alCambiarTipo() {
+    mostrarPagare();
+    if ($('tipo').value === TIPO_PAGARE && $('estatus').value === 'ABIERTO') $('estatus').value = 'PENDIENTE';
+  }
+
+  // ---- guardar ----
+  $('guardar').addEventListener('click', () => {
+    const ids = ['asunto', 'folio', 'fecha', 'tipo', 'tipoProyecto', 'estatus', 'prioridad', 'agente', 'sede',
+      'fechaSeguimiento', 'fechaRespuesta', 'condominio', 'numero', 'solicitud', 'comentarios', 'incidencia',
+      'incidenciaContraloria', 'referencia', 'titular', 'motivo', 'sedePV', 'responsablePV', 'fechaArchivo', 'colaborador'];
+    const d = {}; ids.forEach(id => d[id] = $(id).value.trim());
+    $('guardar').disabled = true; mensaje('Guardando…', '');
+    google.script.run
+      .withSuccessHandler(r => {
+        $('guardar').disabled = false;
+        if (!r.ok) { mensaje(r.errores.join('  '), 'err'); return; }
+        mensaje('✔ ' + r.mensaje, 'ok'); limpiar(); $('pegar').focus();
+      })
+      .withFailureHandler(e => { $('guardar').disabled = false; mensaje(e.message, 'err'); })
+      .guardarTicket(d);
+  });
+  $('cerrar').addEventListener('click', () => google.script.host.close());
+  function mensaje(t, c) { $('msg').textContent = t; $('msg').className = c; }
+</script>
+</body>
+</html>

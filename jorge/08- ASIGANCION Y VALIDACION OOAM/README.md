@@ -29,6 +29,7 @@ Menú **OOAM**:
 - **Validar expediente**: sube el PDF del contrato de la fila seleccionada y lo compara con el plan de ventas.
 - **Revisar registro**: inconsistencias en EXPEDIENTES y RECHAZOS.
 - **Actualizar consulta de tomas** (pendientes o todo el registro).
+- **Copiar chips y formato de la fila seleccionada hacia abajo**.
 - **Cargar planes de ventas (PDF)**: lee el PDF mensual y lo guarda en **PLANES**.
 
 Los PDF y el export se leen dentro de la ventana (navegador); no se guardan en la hoja. Hojas: `EXPEDIENTES`, `RECHAZOS`, `CONCENTRADO`, `PLANES`.
