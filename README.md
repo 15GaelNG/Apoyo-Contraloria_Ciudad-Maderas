@@ -21,7 +21,7 @@ Jorge y Ayrton suben directamente su propio trabajo a su carpeta siguiendo [COMO
 
 ## Problemática general
 
-Los especialistas de Contraloría del área de Comisiones hacían a mano sus reportes, registros y controles: copiaban información entre sistemas (CRM, Cuentas por pagar, Help Desk) y archivos de Excel o Google Sheets, cuadraban cifras a ojo y repetían cada mes los mismos pasos. Eso provocaba:
+Los especialistas de Contraloría del área de Comisiones hacían a mano sus reportes, registros y controles: copiaban información entre los sistemas de la empresa y archivos de Excel o Google Sheets, cuadraban cifras a ojo y repetían cada mes los mismos pasos. Eso provocaba:
 
 - **Retrabajo:** la misma información se captura dos o más veces.
 - **Pérdida de tiempo:** horas al mes en descargas, copiado y formato.
@@ -29,19 +29,6 @@ Los especialistas de Contraloría del área de Comisiones hacían a mano sus rep
 - **Dependencia de una persona:** el proceso solo lo sabe hacer quien lo lleva.
 
 Cada carpeta de este repositorio corresponde a una automatización que ataca uno de esos procesos. Todas están pensadas para **usuarios no técnicos**: se usan desde un menú, un panel, un favorito del navegador o un archivo `.bat` de un clic.
-
-## Sistemas con los que interactúan
-
-| Sistema | URL / ruta | Lo usan |
-|---|---|---|
-| CRM Terrenos (Internomex) | `https://crmterrenos.gphsis.com` (desde dic-2026; antes `maderascrm.gphsis.com`) | 01, 03 (v6), 04, 06, 08 |
-| CRM Casas | `https://crm-casas-app-634286126485.us-central1.run.app` (antes `casasmaderascrm.gphsis.com`) | 06 (insumos) |
-| Neodata | `https://bi-maderas.gphsis.com/reps` | Consulta |
-| Cuentas por pagar | `https://cuentas-por-pagar-app-634286126485.us-central1.run.app` (antes `cuentas.gphsis.com`) | 05 |
-| Help Desk | `https://helpdesk-maderas.gphsis.com` (API: `helpdesk-backend.gphsis.com`) | 07 |
-| SAT · Verificación de CFDI | Servicio público de consulta de CFDI | 05 |
-| Carpetas de red de Contraloría | `\\192.168.16.5\contraloria` (unidad `Z:\`) | 04, 06 |
-| Google Drive / Sheets | Archivos compartidos del área | 01, 02, 05, 07 |
 
 ## Estructura del repositorio
 
@@ -60,15 +47,14 @@ Cada proyecto tiene su propio `README.md` con: problemática, antes y después, 
 
 ## Seguridad y datos
 
-Este repositorio **no contiene** tokens, bases de datos, reportes ni datos de clientes. Las contraseñas de las herramientas (p. ej. la del proyecto VBA del Reporte de Comisiones) están documentadas en [CREDENCIALES.md](CREDENCIALES.md). Las credenciales se guardan siempre fuera del código (Propiedades del script de Google, sesión del navegador del usuario o permisos de carpeta). Lee [SEGURIDAD.md](SEGURIDAD.md) para saber dónde se configura cada una.
+Este repositorio **no contiene** tokens, bases de datos, reportes ni datos de clientes. Las contraseñas de las herramientas están documentadas en [CREDENCIALES.md](CREDENCIALES.md). Las credenciales se guardan siempre fuera del código (Propiedades del script de Google, sesión del navegador del usuario o permisos de carpeta). Lee [SEGURIDAD.md](SEGURIDAD.md) para saber dónde se configura cada una.
 
 ## Documentación para usuarios
 
-Los **manuales de usuario** (Word/PDF con capturas) se entregan a la Coordinación y se guardan en la carpeta de entregables de cada proyecto:
-`D:\...\17. Contraloria\Automatizaciones - Entregables\<proyecto>\`. No se suben aquí porque incluyen capturas con datos reales.
+Los **manuales de usuario** (Word/PDF con capturas) se entregan a cada área usuaria y se guardan en la PC del autor, junto con los entregables de cada proyecto. No se suben aquí porque incluyen capturas con datos reales.
 
 ## Convenciones
 
 - Código y comentarios en español, pensado para que otra persona lo pueda mantener.
-- Las herramientas **solo leen** los sistemas origen (CRM, Help Desk, carpetas de red) y escriben únicamente en sus propios archivos de salida.
+- Las herramientas **solo leen** los sistemas origen y escriben únicamente en sus propios archivos de salida.
 - Versiones anteriores, pruebas y análisis de datos se conservan en la PC del autor; aquí se sube solo la versión vigente de cada entregable.

@@ -17,6 +17,21 @@ Código y documentación de las automatizaciones que desarrolló Gael. Cada carp
 | 07 | [Captura de tickets de Help Desk](07-help-desk-tickets/) | Google Apps Script + API de Help Desk | Solicitud de Ventas y Postventa | ✅ Entregado y probado |
 | 08 | [Reporte de Maderas Rewards](08-reporte-maderas-rewards/) | Excel VBA (.xlsm) + Python (constructor) + `.bat` | Especialista de Rewards | ✅ Entregado y probado |
 
+## Sistemas con los que interactúan
+
+| Sistema | URL / ruta | Lo usan |
+|---|---|---|
+| CRM Terrenos (Internomex) | `https://crmterrenos.gphsis.com` (desde dic-2026; antes `maderascrm.gphsis.com`) | 01, 03 (v6), 04, 06, 08 |
+| CRM Casas | `https://crm-casas-app-634286126485.us-central1.run.app` (antes `casasmaderascrm.gphsis.com`) | 06 (insumos) |
+| Neodata | `https://bi-maderas.gphsis.com/reps` | Consulta |
+| Cuentas por pagar | `https://cuentas-por-pagar-app-634286126485.us-central1.run.app` (antes `cuentas.gphsis.com`) | 05 |
+| Help Desk | `https://helpdesk-maderas.gphsis.com` (API: `helpdesk-backend.gphsis.com`) | 07 |
+| SAT · Verificación de CFDI | Servicio público de consulta de CFDI | 05 |
+| Carpetas de red de Contraloría | `\\192.168.16.5\contraloria` (unidad `Z:\`) | 04, 06 |
+| Google Drive / Sheets | Archivos compartidos del área | 01, 02, 05, 07 |
+
+Los manuales de usuario de estos proyectos están en `D:\...\17. Contraloria\Automatizaciones - Entregables\<proyecto>\` y las entregas finales en `Entergables Comisiones - Contraloria`.
+
 ## CRM nuevo (18-12-2026)
 
 El CRM Terrenos (`crmterrenos.gphsis.com`) y el CRM Casas se migraron en diciembre de 2026. Los proyectos 01, 03, 04, 06 y 08 ya trabajan con las descargas del CRM nuevo: el 01 lee directamente sus exportaciones de Dispersión, y los demás usan el favorito **Descargas CRM v6** (proyecto 03), que entrega las bases con las mismas columnas de antes.
