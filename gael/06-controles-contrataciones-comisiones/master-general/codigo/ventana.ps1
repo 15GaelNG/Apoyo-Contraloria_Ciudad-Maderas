@@ -37,7 +37,7 @@ $oro = New-Object Windows.Forms.Panel; $oro.SetBounds(0, 84, 1180, 3); $oro.Back
 $lat = New-Object Windows.Forms.Panel; $lat.SetBounds(0, 87, 205, 683); $lat.BackColor = $MARINO; $form.Controls.Add($lat)
 function LatTexto($t, $y, $h, $font, $color) { $l = New-Object Windows.Forms.Label; $l.Text = $t; $l.Font = $font; $l.ForeColor = $color; $l.SetBounds(18, $y, 175, $h); $lat.Controls.Add($l); return $l }
 [void](LatTexto 'CÓMO FUNCIONA' 22 18 $fNegrita $DORADO)
-[void](LatTexto "1. Revise que el equipo esté listo y, si hay red, copie lo más reciente del servidor.`n`n2. Cargue las 4 descargas del CRM (botón verde de Excel).`n`n3. Elija los desarrollos o «Todos».`n`n4. Elija dónde guardar y presione GENERAR.`n`nAl terminar se abre el reporte: hojas INFO (gráficas, tablas y segmentadores), CALIDAD DE DATOS y las bases BD VENTAS y BD PAGOS." 48 300 $fChica 'White')
+[void](LatTexto "1. Revise que el equipo esté listo y, si hay red, copie lo más reciente del servidor.`n`n2. Cargue las 4 descargas del CRM (favorito Descargas CRM v6).`n`n3. Elija los desarrollos o «Todos».`n`n4. Elija dónde guardar y presione GENERAR.`n`nAl terminar se abre el reporte: hojas INFO (gráficas, tablas y segmentadores), CALIDAD DE DATOS y las bases BD VENTAS y BD PAGOS." 48 300 $fChica 'White')
 [void](LatTexto "El servidor y el CRM solo se leen: el programa nunca escribe ni borra nada ahí." 520 50 $fChica ([Drawing.Color]::FromArgb(170, 185, 200)))
 $lnkMan = New-Object Windows.Forms.LinkLabel; $lnkMan.Text = 'Abrir manual de usuario'; $lnkMan.Font = $fChica; $lnkMan.LinkColor = $DORADO; $lnkMan.ActiveLinkColor = 'White'; $lnkMan.SetBounds(18, 590, 180, 18); $lat.Controls.Add($lnkMan)
 $lnkMan.Add_LinkClicked({ $m = Get-ChildItem -LiteralPath (Join-Path $BASE 'manuales') -Filter '*.docx' -ErrorAction SilentlyContinue | Select-Object -First 1; if ($m) { Invoke-Item -LiteralPath $m.FullName } else { Invoke-Item -LiteralPath (Join-Path $BASE 'manuales') } })
@@ -84,7 +84,7 @@ $lblCopiar = Texto $c1 'Copia las validaciones del año y los controles de los d
 
 # ---------------- tarjeta 2: descargas del CRM
 $c2 = Tarjeta 2 'Cargar las descargas del CRM' 220 317 465 263
-[void](Texto $c2 'En el CRM use el botón verde de Excel para descargar estas consultas y cárguelas aquí (pueden ser varias a la vez):' 14 42 440 32 $fChica $TEXTO)
+[void](Texto $c2 'En crmterrenos.gphsis.com use el favorito «Descargas CRM (v6)» › Bases para Controles y cargue aquí los archivos (pueden ser varios a la vez):' 14 42 440 32 $fChica $TEXTO)
 $NOMBRES = [ordered]@{ COMISIONES_ACTIVAS = 'Comisiones activas'; COMISIONES_LIQUIDADAS = 'Comisiones liquidadas'; COMISIONES_CANCELADAS = 'Comisiones canceladas'; LOTES_CONTRATADOS = 'Lotes contratados'; ESTATUS_9 = 'Estatus 9 (opcional)' }
 $crm = @{}; $y = 76
 foreach ($k in $NOMBRES.Keys) { $crm[$k] = Linea $c2 $y $NOMBRES[$k]; $y += 30 }

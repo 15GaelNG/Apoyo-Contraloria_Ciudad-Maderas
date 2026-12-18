@@ -19,11 +19,29 @@ CONTROL_VERIFICACION_2 = os.path.join(CONTROLES, 'no_se_usa.xlsx')
 for d in (TRABAJO, REPORTES): os.makedirs(d, exist_ok=True)
 def t(nombre): return os.path.join(TRABAJO, nombre)
 
-def _mas_reciente(carpeta, palabra=None, clave=None):
+import re
+_MES = r'(ENE|FEB|MAR|ABR|MAY|JUN|JUL|AGO|SEP|SET|OCT|NOV|DIC)'
+def familia_control(nombre):
+    """Nombre del control sin número inicial ni fecha («2. Control Habitacional PENINSULA II 09-11-2026» -> «CONTROL HABITACIONAL PENINSULA II»)."""
+    x = os.path.splitext(os.path.basename(nombre))[0].upper()
+    x = re.sub(r'^\s*\d+\s*[\.\-]\s*', '', x)
+    x = re.sub(r'\d{1,2}\s*[-/\.]\s*\d{1,2}\s*[-/\.]\s*\d{2,4}', ' ', x)
+    x = re.sub(r'\b\d{1,2}\s*(DE\s+)?' + _MES + r'[A-Z]*\.?\s*(DEL?\s+)?(\d{2,4})?\b', ' ', x)
+    x = re.sub(r'\b' + _MES + r'[A-Z]*\.?\s*\d{4}\b', ' ', x)
+    x = re.sub(r'\b(ACTUALIZADO|ACTUALIZACION|CORTE)\b', ' ', x)
+    return ' '.join(re.sub(r'[\s_\-]+', ' ', x).split())
+
+def ultimos_controles(carpeta, clave=None):
+    """El más reciente de cada control de la carpeta (habitacional, comercial o uno por etapa)."""
     fs = [f for f in glob.glob(os.path.join(carpeta, '*.xls*')) if not os.path.basename(f).startswith('~$')]
-    if clave and any(clave in os.path.basename(f).upper() for f in fs): fs = [f for f in fs if clave in os.path.basename(f).upper()]
-    if palabra: fs = [f for f in fs if palabra in os.path.basename(f).upper()]
-    return max(fs, key=os.path.getmtime) if fs else None
+    for filtro in (lambda n: 'CONTROL' in n, lambda n: not re.search('INVENTARIO|CLUSTER', n), lambda n: bool(clave) and clave in n):
+        x = [f for f in fs if filtro(os.path.basename(f).upper())]
+        if x: fs = x
+    fam = {}
+    for f in fs:
+        k = familia_control(f)
+        if k not in fam or os.path.getmtime(f) > os.path.getmtime(fam[k]): fam[k] = f
+    return sorted(fam.values())
 
 def _cargar():
     des = {}
@@ -32,11 +50,10 @@ def _cargar():
         for r in csv.DictReader(fh):
             d = (r.get('DESARROLLO') or '').strip().upper()
             if not d: continue
-            c = os.path.join(CONTROLES, d)
-            hab, com = _mas_reciente(c, 'HABITACIONAL', d), _mas_reciente(c, 'COMERCIAL', d)
-            if not hab and not com: hab = _mas_reciente(c, None, d)     # desarrollos con un solo control general
-            des[d] = {'control_hab': hab, 'control_com': com,
-                      'reportes_entregados': [os.path.join(INSUMOS, 'reportes_entregados', d, '*.xlsx')],
+            ctl = ultimos_controles(os.path.join(CONTROLES, d), d)
+            hab = [f for f in ctl if 'HABITA' in os.path.basename(f).upper()]
+            com = [f for f in ctl if 'COMER' in os.path.basename(f).upper()]
+            des[d] = {'controles': ctl, 'control_hab': hab[0] if hab else (ctl[0] if ctl else None), 'control_com': com[0] if com else None,
                       'id_residencial_crm': (r.get('ID_RESIDENCIAL_CRM') or '').strip()}
     return des
 DESARROLLOS = _cargar()

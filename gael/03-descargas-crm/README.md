@@ -1,52 +1,42 @@
-# 03 · Descargas CRM (historial y canceladas de comisiones)
+# 03 · Descargas CRM v6 (CRM Terrenos nuevo)
 
-Un **favorito de Chrome** (*bookmarklet*) que descarga en Excel bases completas del CRM Terrenos que antes se bajaban a mano, mes por mes y proyecto por proyecto.
+Un **favorito de Chrome** (*bookmarklet*) que descarga en Excel bases completas del CRM Terrenos nuevo (`crmterrenos.gphsis.com`), con las mismas columnas que usaban las herramientas antes de la migración.
 
 | | |
 |---|---|
-| **Tecnología** | JavaScript que corre en la página del CRM con la sesión del usuario; genera `.xlsx` en el navegador |
-| **Archivos** | `instalador/Instalar_Descargas_CRM.html` (v4, entregado) · `fuente/descargas_crm_v4.js` (código legible del favorito) · `fuente/descargas_crm_v5.js` y `fuente/modulo_reporte.js` (v5, base del proyecto 04) |
+| **Tecnología** | JavaScript que corre en la página del CRM con la sesión del usuario; consulta la API del CRM y genera `.xlsx` en el navegador (sin librerías) |
+| **Archivos** | `Instalar Descargas CRM (v6 - CRM nuevo).html` (instalador) · `fuente/descargas_crm_v6.js` (código legible) · `fuente/construir_instalador.js` (arma el instalador) |
 | **Usuarios** | Coordinación de Contraloría y especialistas de Comisiones |
-| **Manual** | `MU Descargas CRM.docx` |
-| **Estado** | ✅ Entregado y probado (dic-2026) |
+| **Manual** | `MU Descargas CRM (v6 - CRM nuevo).docx` |
+| **Estado** | ✅ Entregado (18-dic-2026), sustituye a la v5 del CRM anterior |
 
 ## Problemática
 
-El CRM Terrenos solo muestra el historial de comisiones filtrado por mes y proyecto. Para tener la base completa había que elegir cada combinación, exportar y unir los archivos a mano; la base de canceladas era una consulta pesada que se corría desde la consola del navegador. Era lento, propenso a errores y nadie más del equipo sabía hacerlo.
+En diciembre de 2026 el CRM Terrenos se migró a un sistema nuevo. El favorito v5 dejó de funcionar. La pantalla nueva Contraloría › Historial exporta solo **un año y un desarrollo a la vez**, y Comisiones › Dispersión carga las ventas de 100 en 100 y por esquema. El Sistema Reporte de Comisiones, Controles por desarrollo, el Master General y Maderas Rewards dependían de estas bases.
 
 ## Antes y después
 
-| Antes | Después |
+| Antes (CRM nuevo sin la herramienta) | Después (v6) |
 |---|---|
-| Un filtro y una descarga por cada mes y proyecto | Un clic: se elige año(s) y meses y se descarga un Excel por año |
-| Unir archivos a mano | El favorito junta todo, quita duplicados y agrega hojas **Resumen** y **Errores** |
-| Canceladas con código en la consola | Opción "Comisiones › Canceladas" en el mismo menú, con reloj de espera y límite de 10 min |
-| Si fallaba una consulta se perdía todo | Reintenta 3 veces; lo que falle se lista en la hoja **Errores** |
+| Un año y un desarrollo por exportación | Varios años, meses, productos y desarrollos en **un solo Excel** |
+| Base de Víctor: imposible armar el formato anterior | Módulo **Base para Reporte de Comisiones**: un Excel por año con el formato de siempre (LLAVE, FUENTE, ESTATUS…) |
+| Activas, Liquidadas y Canceladas de 100 en 100 y por esquema | Módulo **Bases para Controles**: 4 archivos con los encabezados anteriores, esquema histórico y vigente juntos |
+| Si fallaba una consulta se perdía todo | Reintenta 4 veces; lo que falle queda en la hoja **Errores** |
 
 ## Cómo funciona
 
-1. El usuario inicia sesión en el CRM como siempre.
-2. Da clic en el favorito **⬇ Descargas CRM** y elige el módulo:
-   - **Comisiones › Historial (activos):** consulta `/Comisiones/getDatosHistorialGeneral/<mes>/<año>/<proyecto>/9` en paralelo (velocidad adaptable) y arma un Excel por año.
-   - **Comisiones › Canceladas:** una consulta grande; descarga `COMISIONES_CANCELADAS_<FECHA>.xlsx`.
-3. Si la sesión expira, avisa para volver a iniciar sesión.
+- Toma la sesión del CRM (`localStorage['crm-session']`) y consulta la API `crm-terrenos-maderas-api-…run.app/api`:
+  - `contraloria/historial` (tipo, año, mes, idProyecto, estado activas/canceladas; 1,000 por página).
+  - `comisiones/dispersion/secciones/{activas|liquidadas|canceladas}?origen=anterior|motor` (100 por página).
+  - `reportes/lotes-contratados?fechaInicio&fechaFin` (filtra por fecha de apartado).
+- 6 consultas a la vez; pide el total en la página 1 y encola el resto.
+- **Solo lee**; no modifica nada en el CRM.
 
-**Solo lee** información con los permisos de quien lo usa; no modifica nada en el CRM.
+## Validación (18-12-2026)
 
-## Instalación
+- Base 2025: 805,639 registros; el 99.4% de las llaves de la base del CRM anterior (01-12-2026) está en la nueva y no hay llaves nuevas sin explicación.
+- Bases para Controles: Activas 7,399 · Liquidadas 45,856 · Canceladas 55,011 (antes 7,817 · 45,878 · 54,435 al 07-12-2026). El reporte CMCQRO de noviembre da las mismas comisiones del mes ($1,216,262.76) con las bases nuevas y con las viejas.
 
-1. Abrir `instalador/Instalar_Descargas_CRM.html` en Chrome.
-2. Mostrar la barra de favoritos (`Ctrl + Shift + B`) y **arrastrar** el botón verde a la barra.
-   - Alternativa: botón **Copiar código** → clic derecho en la barra → *Agregar página…* → pegar en URL.
+## Para modificar
 
-Para modificar el código: editar `fuente/*.js`, minificar y volver a codificarlo como `javascript:` en el `href` del instalador.
-
-## Dependencias y permisos
-
-- Google Chrome (o Edge).
-- Usuario del CRM con permiso de Contraloría para ver el historial de todos (con otros perfiles el CRM regresa solo las comisiones propias).
-- Sin contraseñas guardadas: usa la sesión activa del navegador.
-
-## Sistemas
-
-CRM Terrenos (`maderascrm.gphsis.com`).
+Editar `fuente/descargas_crm_v6.js`, revisar con `node --check` y correr `node fuente/construir_instalador.js` para regenerar el instalador.

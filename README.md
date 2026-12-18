@@ -9,7 +9,7 @@ El repositorio está dividido en tres secciones, una por integrante del equipo:
 
 | Sección | Responsable | Contenido |
 |---|---|---|
-| [`gael/`](gael/) | Jesús Gael Núñez Gutiérrez · Especialista de Análisis de Datos | Proyectos 01 a 08 (índice abajo) |
+| [`gael/`](gael/) | Jesús Gael Núñez Gutiérrez · Especialista de Análisis de Datos | Automatizaciones y documentación de Gael (proyectos 01 a 08) |
 | [`jorge/`](jorge/) | Jorge Luis Alejandro García · Auxiliar de Análisis de Datos | Automatizaciones y documentación de Jorge |
 | [`ayrton/`](ayrton/) | Ayrton Sepúlveda Chowel · Auxiliar de Análisis de Datos | Automatizaciones y documentación de Ayrton |
 
@@ -30,27 +30,14 @@ Los especialistas de Contraloría del área de Comisiones hacían a mano sus rep
 
 Cada carpeta de este repositorio corresponde a una automatización que ataca uno de esos procesos. Todas están pensadas para **usuarios no técnicos**: se usan desde un menú, un panel, un favorito del navegador o un archivo `.bat` de un clic.
 
-## Índice de proyectos de Gael (`gael/`)
-
-| # | Proyecto | Tecnología | Usuario | Estado |
-|---|---|---|---|---|
-| 01 | [Asignación de dispersiones de comisiones](gael/01-asignacion-dispersiones/) | Google Apps Script (Sheets + Drive) + panel HTML | Especialistas de Dispersiones | ✅ Entregado y probado |
-| 02 | [Registro de incidencias resueltas](gael/02-registro-incidencias/) | Google Apps Script (disparador cada minuto, Drive API v3) | Especialistas de Comisiones | ✅ Entregado y probado |
-| 03 | [Descargas CRM (historial y canceladas de comisiones)](gael/03-descargas-crm/) | JavaScript (favorito / *bookmarklet* de Chrome) | Coordinación y especialistas | ✅ Entregado y probado |
-| 04 | [Sistema Reporte de Comisiones](gael/04-reporte-comisiones/) | Excel VBA (.xlsm) + Python (constructor) + `.bat` + módulo de Descargas CRM | Especialista del reporte | ✅ Entregado y probado |
-| 05 | [Reporte de Cuentas por pagar](gael/05-reporte-cuentas-por-pagar/) | Google Apps Script + consulta al SAT + Power Query + PowerShell | Especialista de Cuentas por pagar | ✅ Entregado y probado |
-| 06 | [Controles de contrataciones y comisiones](gael/06-controles-contrataciones-comisiones/) | PowerShell (asistente Windows Forms) + Python (pandas, openpyxl) + Excel COM | Especialistas de Dispersiones · Dirección | ✅ Entregado y probado |
-| 07 | [Captura de tickets de Help Desk](gael/07-help-desk-tickets/) | Google Apps Script + API de Help Desk | Solicitud de Ventas y Postventa | ✅ Entregado y probado |
-| 08 | [Reporte de Maderas Rewards](gael/08-reporte-maderas-rewards/) | Excel VBA (.xlsm) + Python (constructor) + `.bat` | Especialista de Rewards | ✅ Entregado y probado |
-
 ## Sistemas con los que interactúan
 
 | Sistema | URL / ruta | Lo usan |
 |---|---|---|
-| CRM Terrenos (Internomex) | `https://maderascrm.gphsis.com` (nuevo: `https://crmterrenos.gphsis.com`) | 01 (ya lee el CRM nuevo), 03, 04, 06 |
-| CRM Casas | `https://casasmaderascrm.gphsis.com` | 06 (insumos) |
+| CRM Terrenos (Internomex) | `https://crmterrenos.gphsis.com` (desde dic-2026; antes `maderascrm.gphsis.com`) | 01, 03 (v6), 04, 06, 08 |
+| CRM Casas | `https://crm-casas-app-634286126485.us-central1.run.app` (antes `casasmaderascrm.gphsis.com`) | 06 (insumos) |
 | Neodata | `https://bi-maderas.gphsis.com/reps` | Consulta |
-| Cuentas por pagar | `https://cuentas.gphsis.com` (nuevo sistema desde dic-2026, ver proyecto 05) | 05 |
+| Cuentas por pagar | `https://cuentas-por-pagar-app-634286126485.us-central1.run.app` (antes `cuentas.gphsis.com`) | 05 |
 | Help Desk | `https://helpdesk-maderas.gphsis.com` (API: `helpdesk-backend.gphsis.com`) | 07 |
 | SAT · Verificación de CFDI | Servicio público de consulta de CFDI | 05 |
 | Carpetas de red de Contraloría | `\\192.168.16.5\contraloria` (unidad `Z:\`) | 04, 06 |
@@ -60,17 +47,7 @@ Cada carpeta de este repositorio corresponde a una automatización que ataca uno
 
 ```
 .
-├── gael/
-│   ├── 01-asignacion-dispersiones/      Apps Script + panel lateral
-│   ├── 02-registro-incidencias/         Apps Script con disparador
-│   ├── 03-descargas-crm/                Favorito de Chrome (instalador HTML + código fuente)
-│   ├── 04-reporte-comisiones/           Módulos VBA, constructor Python y .bat
-│   ├── 05-reporte-cuentas-por-pagar/    Apps Script, Power Query y scripts del reporte mensual
-│   ├── 06-controles-contrataciones-comisiones/
-│   │   ├── controles-por-desarrollo/    Asistente (PowerShell) + motor Python
-│   │   └── master-general/              Programa para Dirección
-│   ├── 07-help-desk-tickets/            Apps Script (API común + Ventas + Postventa) y documentación
-│   └── 08-reporte-maderas-rewards/      Módulos VBA, constructor y prueba en Python, .bat
+├── gael/                                Trabajo de Gael (índice en gael/README.md)
 ├── jorge/                               Trabajo de Jorge
 ├── ayrton/                              Trabajo de Ayrton
 ├── COMO-SUBIR-TU-TRABAJO.md         Guía para que cada integrante suba su información

@@ -14,12 +14,13 @@ warnings.filterwarnings('ignore')
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import rutas
 import pandas as pd
+import crm_nuevo   # CRM Terrenos nuevo (dic-2026): traduce los nombres de columna nuevos
 
 TIPOS = {
-    'COMISIONES_ACTIVAS':    {'titulo': 'Comisiones activas', 'ruta': 'Comisiones › Activas', 'obligatoria': True},
-    'COMISIONES_LIQUIDADAS': {'titulo': 'Comisiones liquidadas', 'ruta': 'Comisiones › Liquidadas', 'obligatoria': True},
-    'COMISIONES_CANCELADAS': {'titulo': 'Comisiones canceladas', 'ruta': 'Comisiones › Canceladas', 'obligatoria': True},
-    'LOTES_CONTRATADOS':     {'titulo': 'Lotes contratados', 'ruta': 'Reportes › Lotes contratados', 'obligatoria': True},
+    'COMISIONES_ACTIVAS':    {'titulo': 'Comisiones activas', 'ruta': 'favorito Descargas CRM (v6) › Bases para Controles', 'obligatoria': True},
+    'COMISIONES_LIQUIDADAS': {'titulo': 'Comisiones liquidadas', 'ruta': 'favorito Descargas CRM (v6) › Bases para Controles', 'obligatoria': True},
+    'COMISIONES_CANCELADAS': {'titulo': 'Comisiones canceladas', 'ruta': 'favorito Descargas CRM (v6) › Bases para Controles', 'obligatoria': True},
+    'LOTES_CONTRATADOS':     {'titulo': 'Lotes contratados', 'ruta': 'favorito Descargas CRM (v6) › Bases para Controles', 'obligatoria': True},
     'ESTATUS_9':             {'titulo': 'Estatus 9 (envío a RL)', 'ruta': 'Reportes › Estatus 9', 'obligatoria': False},
 }
 ACUMULABLES = ('LOTES_CONTRATADOS', 'ESTATUS_9')     # varias descargas (por rango de fechas) se juntan sin duplicar
@@ -30,6 +31,7 @@ def norm(s):
     return ' '.join(s.split())
 
 def tipo_por_encabezados(cols):
+    cols = crm_nuevo.columnas(cols)
     c = {norm(x) for x in cols}
     if 'FECHA DE CONTRATADO' in c and 'PROYECTO' in c: return 'LOTES_CONTRATADOS'
     if 'MODALIDAD' in c and 'IMPORTE COMISION PENDIENTE' in c:
@@ -40,6 +42,8 @@ def tipo_por_encabezados(cols):
 
 def detectar(ruta):
     """(tipo, fila_de_encabezados, titulo) leyendo solo las primeras filas."""
+    if str(ruta).lower().endswith('.csv'):
+        return tipo_por_encabezados(list(crm_nuevo.leer_csv(ruta).columns)), 0, ''
     from openpyxl import load_workbook
     wb = load_workbook(ruta, read_only=True)
     ws = wb.worksheets[0]; titulo = ''
@@ -52,12 +56,12 @@ def detectar(ruta):
     return None, None, titulo
 
 def leer_archivo(ruta, fila):
-    d = pd.read_excel(ruta, header=fila, dtype=object)
+    d = crm_nuevo.leer_csv(ruta) if str(ruta).lower().endswith('.csv') else pd.read_excel(ruta, header=fila, dtype=object)
     d.columns = [str(c).strip() for c in d.columns]
     d = d[[c for c in d.columns if not c.startswith('Unnamed') and norm(c) != 'ACCIONES']]
     for c in d.columns:
         if d[c].dtype == object: d[c] = d[c].map(lambda x: x.strip() if isinstance(x, str) else x)
-    return d.dropna(how='all').reset_index(drop=True)
+    return crm_nuevo.adaptar(d.dropna(how='all').reset_index(drop=True))
 
 def _info():
     try: return json.load(open(INFO, encoding='utf-8'))
@@ -71,6 +75,7 @@ def _fechas(s):
 def importar(archivos):
     os.makedirs(rutas.CRM, exist_ok=True)
     info = _info(); malos = 0
+    en_esta_carga = {}   # CRM nuevo: Activas/Liquidadas/Canceladas vienen por esquema (histórico, vigente, Network): se juntan
     for f in archivos:
         nom = os.path.basename(f)
         if not os.path.exists(f): print(f'✖ No encontré el archivo {f}', flush=True); malos += 1; continue
@@ -96,6 +101,9 @@ def importar(archivos):
             d = pd.concat([ant, d], ignore_index=True)
             d = d.drop_duplicates(llave, keep='last') if llave else d.drop_duplicates(keep='last')
             d = d.reset_index(drop=True)
+        if tipo not in ACUMULABLES and tipo in en_esta_carga:
+            d = pd.concat([en_esta_carga[tipo], d], ignore_index=True).drop_duplicates(keep='last').reset_index(drop=True)
+        en_esta_carga[tipo] = d
         d.to_pickle(pk); _CARGADAS.pop(tipo, None)
         destino = os.path.join(rutas.CRM, tipo + (f'_{len(previas) + 1:02d}' if tipo in ACUMULABLES else '') + '.xlsx')
         if os.path.abspath(f) != os.path.abspath(destino): shutil.copy2(f, destino)

@@ -173,6 +173,11 @@ function Ejecutar($accion, $caja, $prog, $alTerminar) {
   $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
   $script:corriendo = $true; $prog.Visible = $true; ActualizarBotones
   $script:proc = [Diagnostics.Process]::Start($psi); $timer.Start()
+  VerAvance
+}
+function VerAvance {
+  # deja a la vista el cuadro de avance (solo se recorre lo necesario)
+  if ($script:caja -and -not $script:caja.IsDisposed) { try { $centro.ScrollControlIntoView($script:caja) } catch {} }
 }
 function LeerLog {
   try {
@@ -196,13 +201,15 @@ $timer.Add_Tick({
     if ($script:barraProg -and -not $script:barraProg.IsDisposed) { $script:barraProg.Visible = $false }
     if ($script:alTerminar) { & $script:alTerminar $codigo }
     ActualizarBotones
+    if ($script:caja -and -not $script:caja.IsDisposed -and $script:caja.Parent) { VerAvance } elseif ($btnSig.Enabled) { $btnSig.Focus() | Out-Null }
   }
 })
 
 # ---------------- revisiones
 function Esperar($texto) { $lblAviso.Text = $texto; $form.Cursor = 'WaitCursor'; [Windows.Forms.Application]::DoEvents() }
 function Listo { $form.Cursor = 'Default'; $lblAviso.Text = '' }
-function RaizContraloria { foreach ($x in 'Z:\', '\\192.168.16.5\contraloria\') { if (Test-Path -LiteralPath (Join-Path $x 'SOLICITUDES')) { return $x } }; return $null }
+$RED = '\\192.168.16.5\contraloria\'
+function RaizContraloria { if (Test-Path -LiteralPath (Join-Path $RED 'SOLICITUDES')) { return $RED }; return $null }
 function RevisarEquipo {
   $r = @{}
   & python -c "import pandas, numpy, openpyxl, pyxlsb" 2>$null; $r.python = ($LASTEXITCODE -eq 0)
@@ -220,13 +227,31 @@ function FuentesValidaciones($raiz, [int]$anio) {
 }
 function NombreLocal($nombre, [int]$anio) { if ($anio -eq 2026 -or $nombre -match "$anio") { return $nombre } else { return "$anio $nombre" } }   # 2026 conserva el nombre de las copias que ya existen
 function Archivos($carpeta) { @(Get-ChildItem -LiteralPath $carpeta -Recurse -File -Filter '*.xlsx' -ErrorAction SilentlyContinue | Where-Object { $_.Name -notlike '~$*' }) }
+function FamiliaControl([string]$n) {
+  # nombre del control sin número inicial ni fecha: «2. Control Habitacional PENINSULA II 09-11-2026» -> «CONTROL HABITACIONAL PENINSULA II»
+  $x = [IO.Path]::GetFileNameWithoutExtension($n).ToUpper()
+  $x = $x -replace '^\s*\d+\s*[\.\-]\s*', ''
+  $x = $x -replace '\d{1,2}\s*[-/\.]\s*\d{1,2}\s*[-/\.]\s*\d{2,4}', ' '
+  $x = $x -replace '\b\d{1,2}\s*(DE\s+)?(ENE|FEB|MAR|ABR|MAY|JUN|JUL|AGO|SEP|SET|OCT|NOV|DIC)[A-Z]*\.?\s*(DEL?\s+)?(\d{2,4})?\b', ' '
+  $x = $x -replace '\b(ENE|FEB|MAR|ABR|MAY|JUN|JUL|AGO|SEP|SET|OCT|NOV|DIC)[A-Z]*\.?\s*\d{4}\b', ' '
+  $x = $x -replace '\b(ACTUALIZADO|ACTUALIZACION|CORTE)\b', ' '
+  return (($x -replace '[\s_\-]+', ' ').Trim())
+}
+function UltimosControles($archivos, [string]$clave = '') {
+  # el más reciente de cada control de la carpeta (habitacional, comercial, uno por etapa…)
+  $c = @($archivos | Where-Object { $_.Name -notlike '~$*' -and $_.Extension -like '.xls*' })
+  $x = @($c | Where-Object { $_.Name -match '(?i)control' }); if ($x) { $c = $x }
+  $x = @($c | Where-Object { $_.Name -notmatch '(?i)inventario|cluster' }); if ($x) { $c = $x }   # catálogos de lotes no son controles
+  if ($clave) { $x = @($c | Where-Object { $_.Name.ToUpper().Contains($clave) }); if ($x) { $c = $x } }
+  return @($c | Group-Object { FamiliaControl $_.Name } | ForEach-Object { $_.Group | Sort-Object LastWriteTime -Descending | Select-Object -First 1 } | Sort-Object Name)
+}
 function FilaDes { $script:catalogo | Where-Object { $_.DESARROLLO.Trim().ToUpper() -eq $script:des } | Select-Object -First 1 }
-function EnServidor($raiz, $ruta) { if ($ruta -like 'Z:\*') { return (Join-Path $raiz $ruta.Substring(3)) } else { return $ruta } }
+function EnServidor($raiz, $ruta) { return ([string]$ruta -replace '^[A-Za-z]:\\(?=SOLICITUDES)', $RED) }   # rutas viejas guardadas con letra de unidad -> carpeta de red
 function CompararConServidor {
   # Compara lo que hay en el servidor contra las copias de la herramienta. Devuelve renglones para semáforos.
   $res = @(); $raiz = RaizContraloria
   $anio = [int]$script:mes.Substring(0, 4)
-  $lista = $(if ($raiz) { FuentesValidaciones $raiz $anio } else { FuentesValidaciones 'Z:\' $anio })
+  $lista = $(if ($raiz) { FuentesValidaciones $raiz $anio } else { FuentesValidaciones '\\192.168.16.5\contraloria\' $anio })
   foreach ($f in $lista) {
     $local = Join-Path $BASE "insumos\$($f[1])"
     $cl = @(Get-ChildItem -LiteralPath $local -Directory -ErrorAction SilentlyContinue)
@@ -260,10 +285,7 @@ function CompararConServidor {
   $srv = @()
   if ($raiz -and $fila) {
     $sc = EnServidor $raiz $fila.CARPETA_CONTROLES_SERVIDOR
-    $todos = @(Get-ChildItem -LiteralPath $sc -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -notlike '~$*' -and $_.Extension -like '.xls*' })
-    $suyos = @($todos | Where-Object { $_.Name.ToUpper().Contains($script:des) }); if ($suyos) { $todos = $suyos }
-    foreach ($p in 'HABITACIONAL', 'COMERCIAL') { $x = $todos | Where-Object { $_.Name.ToUpper().Contains($p) } | Sort-Object LastWriteTime -Descending | Select-Object -First 1; if ($x) { $srv += $x } }
-    if (-not $srv -and $todos) { $srv = @($todos | Sort-Object LastWriteTime -Descending | Select-Object -First 1) }
+    $srv = UltimosControles (Get-ChildItem -LiteralPath $sc -File -ErrorAction SilentlyContinue) $script:des
   }
   if (-not $srv) { $res += @{ e = $(if ($locales) { 'aviso' } else { 'mal' }); n = "Tu control de $($script:des)"; d = $(if ($locales) { 'No pude revisar el servidor. Copia en la herramienta: ' + (($locales | ForEach-Object { $_.Name }) -join ', ') } else { 'No hay copia del control. Presiona "Copiar ahora".' }) } }
   else {
@@ -276,11 +298,6 @@ function CompararConServidor {
     }
     $res += @{ e = $(if ($alDia) { 'ok' } elseif ($locales) { 'aviso' } else { 'mal' }); n = "Tu control de $($script:des)"; d = ($det -join "`n") }
   }
-  $rl = @(Get-ChildItem -LiteralPath (Join-Path $BASE "insumos\reportes_entregados\$($script:des)") -File -Filter '*.xls*' -ErrorAction SilentlyContinue)
-  $rs = @(); if ($raiz -and $fila) { $rs = @(Get-ChildItem -LiteralPath (EnServidor $raiz $fila.CARPETA_REPORTES_SERVIDOR) -Recurse -File -Filter 'REPORTE*.xls*' -ErrorAction SilentlyContinue | Where-Object { $_.Name -notlike '~$*' }) }
-  if ($rs.Count -and $rl.Count -ge $rs.Count) { $res += @{ e = 'ok'; n = 'Tus reportes entregados'; d = "Ya copiaste los $($rs.Count) reportes que hay en el servidor (solo se usan para comparar)." } }
-  elseif ($rs.Count) { $res += @{ e = 'aviso'; n = 'Tus reportes entregados'; d = "En el servidor hay $($rs.Count) y en la herramienta $($rl.Count). Falta copiar $($rs.Count - $rl.Count). Solo se usan para comparar." } }
-  else { $res += @{ e = 'aviso'; n = 'Tus reportes entregados'; d = "No encontré reportes en el servidor. En la herramienta hay $($rl.Count). No es grave: solo no se podrá comparar." } }
   return $res
 }
 function TieneCopias {
@@ -289,10 +306,10 @@ function TieneCopias {
   return ($v -gt 0 -and $c -gt 0)
 }
 $ARCHIVOS_CRM = @(
-  @{ clave = 'LOTES_CONTRATADOS';     titulo = '1. Lotes contratados';    explica = 'Reportes › Lotes contratados (contratados del mes, Estatus 15)' },
-  @{ clave = 'COMISIONES_ACTIVAS';    titulo = '2. Comisiones activas';    explica = 'Comisiones › Activas (Toda la información)' },
-  @{ clave = 'COMISIONES_LIQUIDADAS'; titulo = '3. Comisiones liquidadas'; explica = 'Comisiones › Liquidadas (Toda la información)' },
-  @{ clave = 'COMISIONES_CANCELADAS'; titulo = '4. Comisiones canceladas'; explica = 'Comisiones › Canceladas' })
+  @{ clave = 'LOTES_CONTRATADOS';     titulo = '1. Lotes contratados';    explica = 'Lotes contratados (favorito › Bases para Controles)' },
+  @{ clave = 'COMISIONES_ACTIVAS';    titulo = '2. Comisiones activas';    explica = 'Comisiones activas (favorito › Bases para Controles)' },
+  @{ clave = 'COMISIONES_LIQUIDADAS'; titulo = '3. Comisiones liquidadas'; explica = 'Comisiones liquidadas (favorito › Bases para Controles)' },
+  @{ clave = 'COMISIONES_CANCELADAS'; titulo = '4. Comisiones canceladas'; explica = 'Comisiones canceladas (favorito › Bases para Controles)' })
 function InfoCRM {
   $f = Join-Path $CRMDIR 'descargas_crm.json'
   if (-not (Test-Path -LiteralPath $f)) { return [pscustomobject]@{} }
@@ -312,13 +329,10 @@ function GuardarCarpetaSalida($c) { New-Item -ItemType Directory -Force -Path (S
 function VistaControl($ruta) {
   if (-not $ruta) { return @('aviso', 'Elige la carpeta donde está tu control.') }
   $raiz = RaizContraloria; $r = $(if ($raiz) { EnServidor $raiz $ruta } else { $ruta })
-  if (-not (Test-Path -LiteralPath $r)) { return @('mal', 'No encuentro esa carpeta. Revisa la ruta o tu conexión a Z:\.') }
-  $todos = @(Get-ChildItem -LiteralPath $r -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -notlike '~$*' -and $_.Extension -like '.xls*' })
+  if (-not (Test-Path -LiteralPath $r)) { return @('mal', 'No encuentro esa carpeta. Revisa la ruta o tu conexión a la carpeta de Contraloría (\\192.168.16.5\contraloria).') }
   $cl = ''; if ($script:dCampos -and $script:dCampos['des']) { $cl = $script:dCampos['des'].Text.Trim().ToUpper() }
-  if ($cl) { $suyos = @($todos | Where-Object { $_.Name.ToUpper().Contains($cl) }); if ($suyos) { $todos = $suyos } }
-  if (-not $todos) { return @('mal', 'La carpeta no tiene archivos de Excel. Elige la carpeta donde está tu control vigente.') }
-  $el = @(); foreach ($p in 'HABITACIONAL', 'COMERCIAL') { $x = $todos | Where-Object { $_.Name.ToUpper().Contains($p) } | Sort-Object LastWriteTime -Descending | Select-Object -First 1; if ($x) { $el += $x } }
-  if (-not $el) { $el = @($todos | Sort-Object LastWriteTime -Descending | Select-Object -First 1) }
+  $el = UltimosControles (Get-ChildItem -LiteralPath $r -File -ErrorAction SilentlyContinue) $cl
+  if (-not $el) { return @('mal', 'La carpeta no tiene archivos de Excel. Elige la carpeta donde está tu control vigente.') }
   # revisión rápida de compatibilidad (solo lee los encabezados)
   $estado = 'ok'; $lineas = @()
   $res = @(& python -W ignore (Join-Path $PSScriptRoot 'revisar_control.py') @($el | ForEach-Object { $_.FullName }) 2>$null)
@@ -328,14 +342,7 @@ function VistaControl($ruta) {
     if ($p[0] -eq 'no') { $estado = 'mal' } elseif ($p[0] -eq 'aviso' -and $estado -eq 'ok') { $estado = 'aviso' }
     $lineas += ('{0} ({1:dd/MM/yyyy}): {2}' -f $x.Name, $x.LastWriteTime, $p[2])
   }
-  return @($estado, ('Se usará el más reciente.' + "`n" + ($lineas -join "`n")))
-}
-function VistaReportes($ruta) {
-  if (-not $ruta) { return @('aviso', 'Opcional. Si la eliges, el reporte se compara contra el que entregaste.') }
-  $raiz = RaizContraloria; $r = $(if ($raiz) { EnServidor $raiz $ruta } else { $ruta })
-  if (-not (Test-Path -LiteralPath $r)) { return @('mal', 'No encuentro esa carpeta.') }
-  $n = @(Get-ChildItem -LiteralPath $r -Recurse -File -Filter 'REPORTE*.xls*' -ErrorAction SilentlyContinue | Where-Object { $_.Name -notlike '~$*' }).Count
-  if ($n) { return @('ok', "Encontré $n reportes mensuales («REPORTE MENSUAL…») en esa carpeta y sus subcarpetas.") } else { return @('aviso', 'No encontré archivos que empiecen con «REPORTE MENSUAL». Se puede guardar igual; solo no habrá comparación.') }
+  return @($estado, ('Se usará el más reciente de cada control:' + "`n" + ($lineas -join "`n")))
 }
 function PintarVista($lbl, $res) {
   $lbl.Text = $(switch ($res[0]) { 'ok' { '✔  ' } 'mal' { '✖  ' } default { '!  ' } }) + $res[1]
@@ -361,47 +368,44 @@ function DialogoDesarrollo($fila, $capturar = '') {
   $TERRENOS = 'SOLICITUDES\1.1 CONTRALORIA CORPORATIVA\2.-TERRENOS'
   if (-not $fila) {
     Fuerte $h 'Elige la carpeta de tu desarrollo en el servidor'
-    Nota $h "Son las carpetas de Z:\$TERRENOS. Al elegirla te propongo la clave, la carpeta del control y la de los reportes; puedes cambiarlas."
+    Nota $h "Son las carpetas de \\192.168.16.5\contraloria\$TERRENOS. Al elegirla te propongo la clave y la carpeta del control; puedes cambiarlas."
     $cbD = New-Object Windows.Forms.ComboBox; $cbD.DropDownStyle = 'DropDownList'; $cbD.Font = $fTexto; $cbD.SetBounds($h.x, $h.y, 440, 28); $d.Controls.Add($cbD); $h.y += 40
     $raizT = RaizContraloria
     if ($raizT) { Get-ChildItem -LiteralPath (Join-Path $raizT $TERRENOS) -Directory -ErrorAction SilentlyContinue | Sort-Object Name | ForEach-Object { [void]$cbD.Items.Add($_.Name) } }
-    if (-not $cbD.Items.Count) { [void]$cbD.Items.Add('(sin conexión a Z:\; captura los datos abajo)') }
+    if (-not $cbD.Items.Count) { [void]$cbD.Items.Add('(sin conexión a la carpeta de Contraloría; captura los datos abajo)') }
     $script:dCbD = $cbD
   }
   [void](Campo 'des' '1. Clave del desarrollo' 'Como aparece en el CRM y en los lotes (ejemplos: CDMAGS, CMCQRO, CHPPUE). Se llena solo al elegir la carpeta de arriba; corrígela si hace falta.' (& $v 'DESARROLLO') 200 $false)
   if ($fila) { $script:dCampos['des'].ReadOnly = $true }
   [void](Campo 'resp' '2. Especialista responsable' 'Tu nombre, para que el equipo sepa quién lleva este desarrollo.' (& $v 'RESPONSABLE') 360 $false)
-  [void](Campo 'ctl' '3. Carpeta de tu control en el servidor' 'La carpeta de Z:\ donde guardas tu control vigente (habitacional y comercial). Se toma siempre el más reciente.' (& $v 'CARPETA_CONTROLES_SERVIDOR') 440 $true)
+  [void](Campo 'ctl' '3. Carpeta de tu control en el servidor' 'La carpeta de Contraloría (\\192.168.16.5\contraloria) donde guardas tus controles vigentes (habitacional, comercial o uno por etapa). De cada control se toma siempre el más reciente.' (& $v 'CARPETA_CONTROLES_SERVIDOR') 440 $true)
   $script:dVistaCtl = Etiqueta $h ' ' $fChica $GRIS; $script:dVistaCtl.AutoSize = $false; $script:dVistaCtl.Size = New-Object Drawing.Size(600, 76); $h.y += 60
-  [void](Campo 'rep' '4. Carpeta de tus reportes mensuales (opcional)' 'Donde guardas los reportes que entregas. Sirve para comparar lo que arma la herramienta contra lo que entregaste.' (& $v 'CARPETA_REPORTES_SERVIDOR') 440 $true)
-  $script:dVistaRep = Etiqueta $h ' ' $fChica $GRIS; $script:dVistaRep.AutoSize = $false; $script:dVistaRep.Size = New-Object Drawing.Size(600, 34); $h.y += 18
-  [void](Campo 'id' '5. Número del residencial en el CRM (opcional)' 'Si no lo sabes, déjalo vacío; se completa después.' (& $v 'ID_RESIDENCIAL_CRM') 120 $false)
+  [void](Campo 'id' '4. Número del residencial en el CRM (opcional)' 'Si no lo sabes, déjalo vacío; se completa después.' (& $v 'ID_RESIDENCIAL_CRM') 120 $false)
   $h.y += 6
   $bG = NuevoBoton 'Guardar' $h.x $h.y 160 40 'principal'; $d.Controls.Add($bG)
   $bC = NuevoBoton 'Cancelar' ($h.x + 172) $h.y 140 40 ''; $d.Controls.Add($bC); $h.y += 52
   $d.ClientSize = New-Object Drawing.Size(660, [Math]::Min(820, $h.y + 10))
   PintarVista $script:dVistaCtl (VistaControl $script:dCampos['ctl'].Text)
-  PintarVista $script:dVistaRep (VistaReportes $script:dCampos['rep'].Text)
   $script:dCampos['ctl'].Add_Leave({ PintarVista $script:dVistaCtl (VistaControl $script:dCampos['ctl'].Text.Trim()) })
-  $script:dCampos['rep'].Add_Leave({ PintarVista $script:dVistaRep (VistaReportes $script:dCampos['rep'].Text.Trim()) })
   $buscar = {
     $clave = $this.Tag; $tb = $script:dCampos[$clave]
+    PintarVista $script:dVistaCtl @('aviso', 'Abriendo la carpeta de Contraloría… en la red puede tardar unos segundos.'); $script:dForm.Cursor = 'WaitCursor'; [Windows.Forms.Application]::DoEvents()
     $fb = New-Object Windows.Forms.FolderBrowserDialog
-    $fb.Description = $(if ($clave -eq 'ctl') { 'Elige la carpeta donde está tu control vigente' } else { 'Elige la carpeta donde guardas tus reportes mensuales' })
-    $ini = $tb.Text.Trim(); if (-not $ini -or -not (Test-Path -LiteralPath $ini)) { $ini = 'Z:\SOLICITUDES\1.1 CONTRALORIA CORPORATIVA\2.-TERRENOS' }
-    if (Test-Path -LiteralPath $ini) { $fb.SelectedPath = $ini }
-    if ($fb.ShowDialog() -eq 'OK') {
-      $tb.Text = $fb.SelectedPath
-      if ($clave -eq 'ctl') { PintarVista $script:dVistaCtl (VistaControl $tb.Text) } else { PintarVista $script:dVistaRep (VistaReportes $tb.Text) }
-    }
+    $fb.Description = 'Elige, dentro de \\192.168.16.5\contraloria, la carpeta donde está tu control vigente'; $fb.ShowNewFolderButton = $false
+    $ini = (EnServidor $RED $tb.Text.Trim()); if (-not $ini -or -not $ini.StartsWith('\\')) { $ini = $RED + 'SOLICITUDES\1.1 CONTRALORIA CORPORATIVA\2.-TERRENOS' }
+    $fb.SelectedPath = $ini
+    $ok = ($fb.ShowDialog($script:dForm) -eq 'OK')
+    if ($ok) { $tb.Text = (EnServidor $RED $fb.SelectedPath) }
+    PintarVista $script:dVistaCtl @('aviso', 'Revisando tu control… (solo lee los encabezados; en la red puede tardar unos segundos)'); [Windows.Forms.Application]::DoEvents()
+    PintarVista $script:dVistaCtl (VistaControl $tb.Text); $script:dForm.Cursor = 'Default'
   }
-  $script:dCampos['ctl_btn'].Add_Click($buscar); $script:dCampos['rep_btn'].Add_Click($buscar)
+  $script:dCampos['ctl_btn'].Add_Click($buscar)
   if (-not $fila) {
     $script:dCbD.Add_SelectedIndexChanged({
       $raiz = RaizContraloria; if (-not $raiz) { return }
       $carpeta = Join-Path (Join-Path $raiz 'SOLICITUDES\1.1 CONTRALORIA CORPORATIVA\2.-TERRENOS') $script:dCbD.SelectedItem
       if (-not (Test-Path -LiteralPath $carpeta)) { return }
-      $form.Cursor = 'WaitCursor'; $script:dForm.Cursor = 'WaitCursor'; [Windows.Forms.Application]::DoEvents()
+      $form.Cursor = 'WaitCursor'; $script:dForm.Cursor = 'WaitCursor'; PintarVista $script:dVistaCtl @('aviso', 'Buscando tu control en la carpeta de la red… puede tardar unos segundos.'); [Windows.Forms.Application]::DoEvents()
       $clave = ([string]$script:dCbD.SelectedItem -split '[\s\-_]+')[0].ToUpper()
       if ($clave -match '^[A-Z0-9]{3,12}$') { $script:dCampos['des'].Text = $clave }
       # control sugerido: la carpeta con el Excel "control" más reciente (hasta 3 niveles, sin respaldos)
@@ -412,18 +416,15 @@ function DialogoDesarrollo($fila, $capturar = '') {
         Get-ChildItem -LiteralPath $dir -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -notlike '~$*' -and $_.Extension -like '.xls*' -and $_.Name -match '(?i)control' } | ForEach-Object { if (-not $mejor -or $_.LastWriteTime -gt $mejor.LastWriteTime) { $mejor = $_ } }
         if ($niv -lt 3) { Get-ChildItem -LiteralPath $dir -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -notmatch '(?i)respaldo|anterior|historic|old|reporte|bkp|backup' } | ForEach-Object { $pila.Enqueue(@($_.FullName, $niv + 1)) } }
       }
-      if ($mejor) { $script:dCampos['ctl'].Text = $mejor.DirectoryName -replace [regex]::Escape($raiz.TrimEnd('\')), 'Z:' } else { $script:dCampos['ctl'].Text = $carpeta -replace [regex]::Escape($raiz.TrimEnd('\')), 'Z:' }
-      $rep = Get-ChildItem -LiteralPath $carpeta -Directory -Recurse -Depth 2 -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '(?i)reportes? mensual' } | Select-Object -First 1
-      $script:dCampos['rep'].Text = $(if ($rep) { $rep.FullName -replace [regex]::Escape($raiz.TrimEnd('\')), 'Z:' } else { '' })
+      if ($mejor) { $script:dCampos['ctl'].Text = $mejor.DirectoryName -replace [regex]::Escape($raiz.TrimEnd('\')), '\\192.168.16.5\contraloria' } else { $script:dCampos['ctl'].Text = $carpeta -replace [regex]::Escape($raiz.TrimEnd('\')), '\\192.168.16.5\contraloria' }
       PintarVista $script:dVistaCtl (VistaControl $script:dCampos['ctl'].Text)
-      PintarVista $script:dVistaRep (VistaReportes $script:dCampos['rep'].Text)
-      $form.Cursor = 'Default'; $script:dForm.Cursor = 'Default'
+          $form.Cursor = 'Default'; $script:dForm.Cursor = 'Default'
     })
   }
   $bC.Add_Click({ $script:dForm.DialogResult = 'Cancel'; $script:dForm.Close() })
   $bG.Add_Click({
     $clave = $script:dCampos['des'].Text.Trim().ToUpper()
-    $ctl = $script:dCampos['ctl'].Text.Trim().TrimEnd('\'); $rep = $script:dCampos['rep'].Text.Trim().TrimEnd('\')
+    $ctl = (EnServidor $RED $script:dCampos['ctl'].Text.Trim()).TrimEnd('\')
     $id = $script:dCampos['id'].Text.Trim(); $resp = $script:dCampos['resp'].Text.Trim()
     $err = @()
     if ($clave -notmatch '^[A-Z0-9]{3,12}$') { $err += '• La clave del desarrollo debe tener de 3 a 12 letras o números, sin espacios (ejemplo: CPCQRO).' }
@@ -433,8 +434,8 @@ function DialogoDesarrollo($fila, $capturar = '') {
     if ($vc[0] -eq 'mal') { $err += '• El control de esa carpeta no se puede usar todavía: ' + ($vc[1] -replace "`n", ' ') }
     if ($id -and $id -notmatch '^\d+$') { $err += '• El número del residencial solo lleva números.' }
     if ($err) { [void][Windows.Forms.MessageBox]::Show(($err -join "`n"), 'Falta completar', 'OK', 'Warning'); return }
-    $nueva = [pscustomobject][ordered]@{ DESARROLLO = $clave; ID_RESIDENCIAL_CRM = $id; CARPETA_CONTROLES_SERVIDOR = $ctl; CARPETA_REPORTES_SERVIDOR = $rep; RESPONSABLE = $resp }
-    $resto = @($script:catalogo | Where-Object { $_.DESARROLLO.Trim().ToUpper() -ne $clave } | ForEach-Object { [pscustomobject][ordered]@{ DESARROLLO = $_.DESARROLLO; ID_RESIDENCIAL_CRM = $_.ID_RESIDENCIAL_CRM; CARPETA_CONTROLES_SERVIDOR = $_.CARPETA_CONTROLES_SERVIDOR; CARPETA_REPORTES_SERVIDOR = $_.CARPETA_REPORTES_SERVIDOR; RESPONSABLE = $_.RESPONSABLE } })
+    $nueva = [pscustomobject][ordered]@{ DESARROLLO = $clave; ID_RESIDENCIAL_CRM = $id; CARPETA_CONTROLES_SERVIDOR = $ctl; RESPONSABLE = $resp }
+    $resto = @($script:catalogo | Where-Object { $_.DESARROLLO.Trim().ToUpper() -ne $clave } | ForEach-Object { [pscustomobject][ordered]@{ DESARROLLO = $_.DESARROLLO; ID_RESIDENCIAL_CRM = $_.ID_RESIDENCIAL_CRM; CARPETA_CONTROLES_SERVIDOR = (EnServidor $RED $_.CARPETA_CONTROLES_SERVIDOR); RESPONSABLE = $_.RESPONSABLE } })
     try { @($resto + $nueva) | Sort-Object DESARROLLO | Export-Csv -LiteralPath (Join-Path $BASE 'DESARROLLOS.csv') -NoTypeInformation -Encoding UTF8 -ErrorAction Stop }
     catch { [void][Windows.Forms.MessageBox]::Show('No pude guardar. Si tienes abierto DESARROLLOS.csv en Excel, ciérralo e intenta de nuevo.', 'No se guardó', 'OK', 'Error'); return }
     CargarCatalogo; $script:des = $clave
@@ -468,7 +469,7 @@ function Pantalla0 {
   $bE.Enabled = ($script:catalogo.Count -gt 0)
   $bA.Add_Click({ if (DialogoDesarrollo $null) { Mostrar 0 } })
   $bE.Add_Click({ $f = FilaDes; if ($f -and (DialogoDesarrollo $f)) { Mostrar 0 } })
-  Nota $t '¿No aparece tu desarrollo? Presiona «Agregar desarrollo»: eliges la carpeta de tu control y la de tus reportes, y queda guardado para todo el equipo.'
+  Nota $t '¿No aparece tu desarrollo? Presiona «Agregar desarrollo»: eliges la carpeta de tu control en \\192.168.16.5\contraloria y queda guardado para todo el equipo.'
   FinTarjeta $t
   $t = Tarjeta $h 2 '¿De qué mes es el reporte?'
   $dp = New-Object Windows.Forms.DateTimePicker; $dp.Format = 'Custom'; $dp.CustomFormat = 'MMMM yyyy'; $dp.ShowUpDown = $true; $dp.Font = $fTexto; $dp.SetBounds($t.x, $t.y, 220, 28)
@@ -480,8 +481,8 @@ function Pantalla0 {
   FinTarjeta $t
   $t = Tarjeta $h 3 '¿Qué vas a hacer en este asistente?'
   Numerado $t 1 'Revisar que tu equipo tenga lo necesario.'
-  Numerado $t 2 'Copiar de la carpeta de Contraloría las validaciones del mes, tu control y tus reportes. Te digo qué ya copiaste y qué falta.'
-  Numerado $t 3 'Bajar 4 reportes del CRM con el botón de Excel y seleccionarlos.'
+  Numerado $t 2 'Copiar de la carpeta de Contraloría las validaciones del mes y tu control. Te digo qué ya copiaste y qué falta.'
+  Numerado $t 3 'Bajar las 4 bases del CRM con el favorito y seleccionarlas.'
   Numerado $t 4 'Generar el reporte del mes y el master.'
   Numerado $t 5 'Revisar los resultados: qué cuadra y qué no.'
   Nota $t 'Tiempo aproximado: 15 minutos la primera vez; después, de 3 a 5 minutos.'
@@ -494,7 +495,7 @@ function Pantalla0 {
     'Copias tu control, armas las tablas dinámicas de CONTRATADOS y COMISIONES y entregas el reporte a más tardar el día 9.') @(
     'Los pasos 1 y 2 (altas desde Solicitudes y reubicaciones) siguen igual por ahora.',
     'Los pasos 3, 4 y 5 los hace el asistente en minutos y te dice qué no cuadra.') @(
-    'Tus carpetas de trabajo en tu escritorio (por mes y por desarrollo)', 'Z:\SOLICITUDES 2021\SOLICITUDES 2026 (Solicitudes)', 'CRM Terrenos (maderascrm.gphsis.com)')
+    'Tus carpetas de trabajo en tu escritorio (por mes y por desarrollo)', '\\192.168.16.5\contraloria\SOLICITUDES 2021\SOLICITUDES 2026 (Solicitudes)', 'CRM Terrenos nuevo (crmterrenos.gphsis.com)')
 }
 function Pantalla1 {
   $h = Hoja $centro 575
@@ -504,7 +505,7 @@ function Pantalla1 {
   $t = Tarjeta $h $null ''
   $t.y = 12
   if ($r.python) { Semaforo $t 'ok' 'Programa de cálculo (Python)' 'Instalado y listo. Es el que lee los archivos y hace las cuentas.' } else { Semaforo $t 'mal' 'Programa de cálculo (Python)' 'Falta Python o alguna de sus librerías (pandas, numpy, openpyxl, pyxlsb). Pide apoyo a Gael Núñez (Control Interno).' }
-  if ($r.raiz) { Semaforo $t 'ok' 'Carpeta de Contraloría' "La encontré en $($r.raiz). De ahí se copian las validaciones, tu control y tus reportes." } else { Semaforo $t 'mal' 'Carpeta de Contraloría' 'No la encuentro (Z:\). Revisa que estés conectado a la red de la oficina o a la VPN y presiona "Revisar de nuevo".' }
+  if ($r.raiz) { Semaforo $t 'ok' 'Carpeta de Contraloría' "La encontré en $($r.raiz). De ahí se copian las validaciones y tu control." } else { Semaforo $t 'mal' 'Carpeta de Contraloría' 'No la encuentro (\\192.168.16.5\contraloria). Revisa que estés conectado a la red de la oficina o a la VPN y presiona "Revisar de nuevo".' }
   if ($r.excel) { Semaforo $t 'ok' 'Excel' 'Instalado. Se usa para crear las tablas dinámicas con tu formato.' } else { Semaforo $t 'mal' 'Excel' 'No encontré Excel de escritorio en este equipo.' }
   FinTarjeta $t
   if ($script:equipoOK) { Fuerte $h '✔  Todo listo. Presiona "Siguiente".' $VERDE }
@@ -513,7 +514,7 @@ function Pantalla1 {
     'Trabajas en tu escritorio, en tus propias carpetas por mes (enero a septiembre y años anteriores).',
     'Nunca tocas el archivo original de Comisiones: haces una copia y trabajas sobre ella.') @(
     'Hace lo mismo que tú: trabaja sobre copias dentro de su propia carpeta (insumos).',
-    'Antes de empezar revisa que tengas acceso a Z:\ y lo necesario para calcular.') $null
+    'Antes de empezar revisa que tengas acceso a la carpeta de Contraloría (\\192.168.16.5\contraloria) y lo necesario para calcular.') $null
 }
 function Pantalla2 {
   $h = Hoja $centro 575
@@ -535,29 +536,27 @@ function Pantalla2 {
   Nota $h 'Las copias quedan en la carpeta insumos de la herramienta. No se modifica nada en el servidor.'
   Instructivo @(
     'Esperas el correo de Víctor: "ya están las validaciones del mes en la carpeta".',
-    'Entras a Z:\SOLICITUDES\26. VALIDACION DE COMISIONES y abres la carpeta del mes (Terrenos, Upgrade, Casas Premium).',
+    'Entras a \\192.168.16.5\contraloria\SOLICITUDES\26. VALIDACION DE COMISIONES y abres la carpeta del mes (Terrenos, Upgrade, Casas Premium).',
     'Copias los archivos a tu escritorio (el concentrado original no se toca) y abres uno por uno.',
-    'Tu control está en tu escritorio y en la carpeta de tu desarrollo: Z:\SOLICITUDES\1.1 CONTRALORIA CORPORATIVA\2.-TERRENOS\<desarrollo>.',
-    'Tus reportes entregados quedan en la carpeta de reportes mensuales de tu desarrollo.') @(
+    'Tu control está en tu escritorio y en la carpeta de tu desarrollo: \\192.168.16.5\contraloria\SOLICITUDES\1.1 CONTRALORIA CORPORATIVA\2.-TERRENOS\<desarrollo>.') @(
     'Copia todas las carpetas del año del reporte de un jalón, solo las que cambiaron.',
     'Toma el control más reciente del servidor (habitacional y comercial).',
     'Te dice en verde lo que ya está al día y en amarillo lo que falta o cambió.') @(
-    'Z:\SOLICITUDES\26. VALIDACION DE COMISIONES\00. COMISIONES TERRENOS\7. COMISIONES 2026', '…\00. COMISIONES UPGRADE y …\00. COMISIONES CASAS PREMIUM')
+    '\\192.168.16.5\contraloria\SOLICITUDES\26. VALIDACION DE COMISIONES\00. COMISIONES TERRENOS\7. COMISIONES 2026', '…\00. COMISIONES UPGRADE y …\00. COMISIONES CASAS PREMIUM')
 }
 function Pantalla3 {
   $h = Hoja $centro 575
   Titulo $h 'Paso 3 · Descargas del CRM'
-  Texto $h 'Se usan 4 reportes que tú misma(o) bajas del CRM Terrenos con el botón verde de Excel, tal como salen del sistema. Traen todos los desarrollos: la herramienta toma solo el tuyo, así que con una descarga al mes te sirven para todos tus desarrollos.'
+  Texto $h 'Se usan 4 bases del CRM Terrenos nuevo (crmterrenos.gphsis.com): Activas, Liquidadas, Canceladas y Lotes contratados. Se bajan juntas con el favorito «Descargas CRM (v6)». Traen todos los desarrollos: la herramienta toma solo el tuyo, así que con una descarga al mes te sirven para todos tus desarrollos.'
   $ini = ([datetime]::ParseExact($script:mes + '-01', 'yyyy-MM-dd', $null)).AddMonths(-6); $fin = Get-Date
-  $t = Tarjeta $h 1 'Descarga los 4 reportes'
+  $t = Tarjeta $h 1 'Descarga las 4 bases'
   Numerado $t 1 'Presiona "Abrir el CRM" e inicia sesión con tu usuario.'
-  Numerado $t 2 ("Reportes › Lotes contratados. Escribe la fecha inicial {0:dd/MM/yyyy} y la final {1:dd/MM/yyyy}, presiona la lupa, espera a que se llene la tabla (1 a 2 minutos) y da clic en el botón verde de Excel." -f $ini, $fin)
-  Nota $t '   ¿Por qué desde esa fecha? El sistema filtra por fecha de apartado y un contrato se firma hasta 3 meses después del apartado. Así no se pierde ningún contrato del mes.'
-  Numerado $t 3 'Comisiones › Activas. En «Sede» elige «Toda la información», espera a que cargue y da clic en el botón verde de Excel.'
-  Numerado $t 4 'Comisiones › Liquidadas. Igual: «Toda la información», espera (tarda cerca de un minuto) y botón de Excel.'
-  Numerado $t 5 'Comisiones › Canceladas. Espera a que cargue y da clic en el botón de Excel.'
-  Nota $t 'Los 4 archivos quedan en tu carpeta Descargas. No les cambies nada: el asistente los reconoce por sus columnas.'
-  $b1 = NuevoBoton 'Abrir el CRM' $t.x $t.y 170 36 ''; $b1.Add_Click({ Start-Process 'https://maderascrm.gphsis.com/login' }); $t.p.Controls.Add($b1); $t.y += 46
+  Numerado $t 2 'Da clic en el favorito «Descargas CRM (v6)» de tu barra de favoritos y elige «Comisiones › Bases para Controles».'
+  Numerado $t 3 ("Deja marcadas las 4 bases. En Lotes contratados revisa que diga del {0:dd/MM/yyyy} al {1:dd/MM/yyyy} y presiona Descargar (tarda de 5 a 10 minutos; no cierres la pestaña)." -f $ini, $fin)
+  Nota $t '   ¿Por qué desde esa fecha? El CRM filtra Lotes contratados por fecha de apartado y un contrato se firma hasta meses después del apartado. Así no se pierde ningún contrato del mes.'
+  Nota $t '   Si Chrome pregunta si permites descargar varios archivos, elige «Permitir». ¿No tienes el favorito? Pídelo a Contraloría (archivo «Instalar Descargas CRM (v6)»).'
+  Nota $t 'Los 4 archivos quedan en tu carpeta Descargas. No les cambies nada: el asistente los reconoce por sus columnas. También sirven los Excel del botón de exportar del CRM nuevo.'
+  $b1 = NuevoBoton 'Abrir el CRM' $t.x $t.y 170 36 ''; $b1.Add_Click({ Start-Process 'https://crmterrenos.gphsis.com/' }); $t.p.Controls.Add($b1); $t.y += 46
   FinTarjeta $t
   $t = Tarjeta $h 2 'Selecciónalos aquí'
   Texto $t 'Presiona "Seleccionar archivos" y elige los 4 (márcalos juntos con la tecla Ctrl). Reviso que sean los reportes correctos y que traigan tu desarrollo; los archivos grandes tardan hasta un minuto en leerse.'
@@ -567,7 +566,7 @@ function Pantalla3 {
   $script:cajaC.SetBounds($t.x, $t.y, $t.w - 30, 90); $t.p.Controls.Add($script:cajaC); $t.y += 98
   $script:bSel.Add_Click({
     $dlg = New-Object Windows.Forms.OpenFileDialog; $dlg.Title = 'Elige los 4 reportes que bajaste del CRM'; $dlg.Multiselect = $true
-    $dlg.Filter = 'Reportes de Excel del CRM (*.xlsx)|*.xlsx'; $dlg.InitialDirectory = (Join-Path $env:USERPROFILE 'Downloads')
+    $dlg.Filter = 'Descargas del CRM (*.xlsx;*.csv)|*.xlsx;*.csv'; $dlg.InitialDirectory = (Join-Path $env:USERPROFILE 'Downloads')
     if ($dlg.ShowDialog() -ne 'OK') { return }
     $script:archivosLista = Join-Path $env:TEMP ('asistente_crm_' + [guid]::NewGuid().ToString('N') + '.txt')
     [IO.File]::WriteAllLines($script:archivosLista, [string[]]$dlg.FileNames, (New-Object Text.UTF8Encoding($false)))
@@ -586,7 +585,7 @@ function Pantalla3 {
     $finMes = ([datetime]::ParseExact($script:mes + '-01', 'yyyy-MM-dd', $null)).AddMonths(1)
     if ($a.clave -eq 'LOTES_CONTRATADOS' -and $fecha -lt $finMes) { Semaforo $t 'aviso' $a.titulo ($txt + " Se descargó antes de terminar $($script:mesTexto): descárgalo de nuevo.") }
     elseif ($dias -gt 7) { Semaforo $t 'aviso' $a.titulo ($txt + ' Tiene más de 7 días; conviene descargarlo de nuevo.') }
-    elseif ($n -eq 0 -and $a.clave -ne 'LOTES_CONTRATADOS') { Semaforo $t 'aviso' $a.titulo ($txt + ' No trae ventas de tu desarrollo; revisa que hayas elegido «Toda la información».') }
+    elseif ($n -eq 0 -and $a.clave -ne 'LOTES_CONTRATADOS') { Semaforo $t 'aviso' $a.titulo ($txt + ' No trae ventas de tu desarrollo; vuelve a bajarlo con el favorito (Bases para Controles).') }
     else { Semaforo $t 'ok' $a.titulo $txt }
   }
   FinTarjeta $t
@@ -595,10 +594,10 @@ function Pantalla3 {
     'Para cada lote con dudas lo buscas en el CRM: Activas, Liquidadas o Canceladas (reubicaciones).',
     'Abres Documentación del lote para ver la corrida y la fecha de contrato.',
     'Cuadras tu control contra la descarga con BUSCARV y corriges lo que sale FALSO.') @(
-    'Descargas 4 reportes con el botón de Excel una vez al mes, en lugar de buscar lote por lote.',
+    'Bajas las 4 bases juntas con el favorito Descargas CRM (v6) una vez al mes, en lugar de buscar lote por lote.',
     'Sirven para todos tus desarrollos: la herramienta filtra cada uno.',
     'El asistente reconoce cada archivo por sus columnas y te avisa si es viejo o no trae tu desarrollo.',
-    'La revisión de Documentación (corrida y fecha del contrato) sigue igual.') @('CRM Terrenos: maderascrm.gphsis.com')
+    'La revisión de Documentación (corrida y fecha del contrato) sigue igual.') @('CRM Terrenos nuevo: crmterrenos.gphsis.com')
 }
 function Pantalla4 {
   $h = Hoja $centro 575
@@ -615,7 +614,7 @@ function Pantalla4 {
   })
   FinTarjeta $t
   $t = Tarjeta $h 'A' "Reporte mensual de $($script:mesTexto)"
-  Texto $t 'Arma tus tablas dinámicas de CONTRATADOS y COMISIONES por sede, habitacional y comercial, con tu formato. Además lo compara contra el reporte que tú entregaste y contra tu control, lote por lote.'
+  Texto $t 'Arma tus tablas dinámicas de CONTRATADOS y COMISIONES por sede, habitacional y comercial, con tu formato. Los contratados salen de tu control (Fecha Contratación Sistema, Estatus 15) y las comisiones de las validaciones; además te dice, lote por lote, qué comisión no cuadra con tu control.'
   Nota $t 'Tarda de 2 a 3 minutos.'
   $script:b1 = NuevoBoton 'Generar reporte' $t.x $t.y 190 36 'principal'; $t.p.Controls.Add($script:b1); $t.y += 46
   FinTarjeta $t
@@ -658,11 +657,11 @@ function Pantalla5 {
   if (Test-Path -LiteralPath $repL) { $bs[$k].Add_Click({ Invoke-Item -LiteralPath $script:rutaRep }); $k++ }
   if (Test-Path -LiteralPath $masL) { $bs[$k].Add_Click({ Invoke-Item -LiteralPath $script:rutaMas }); $k++ }
   $bs[$k].Add_Click({ Invoke-Item -LiteralPath (CarpetaSalida) })
-  if ($script:resumen.Count) { Fuerte $h 'Resumen de la comparación contra tu reporte:'; $c = Caja $h 110; $c.Text = ($script:resumen -join "`r`n") }
+  if ($script:resumen.Count) { Fuerte $h 'Resumen del reporte:'; $c = Caja $h 110; $c.Text = ($script:resumen -join "`r`n") }
   $t = Tarjeta $h $null '¿Qué revisar en el reporte?'
-  Numerado $t 1 'Hoja COMPARACION VS ENTREGADO: la columna «Diferencia contra entregado» en 0 significa que cuadra.'
-  Numerado $t 2 'Hoja DETALLE COMISIONES: filtra RESULTADO distinto de CUADRA. Es la lista exacta de lotes a revisar.'
-  Numerado $t 3 'Hoja DETALLE CONTRATADOS: filtra RESULTADO distinto de EN AMBOS (lotes que están en el CRM y no en tu control, o al revés).'
+  Numerado $t 1 'Hojas CONTRATADOS y COMISIONES: tu reporte por sede, habitacional y comercial. Revisa que los totales sean los que esperas.'
+  Numerado $t 2 'Hoja DETALLE COMISIONES: filtra RESULTADO distinto de CUADRA. Es la lista exacta de lotes cuyo pago no está igual en tu control.'
+  Numerado $t 3 'Hoja DETALLE CONTRATADOS: filtra RESULTADO distinto de EN AMBOS (contratos de tu control que no están en el CRM, o al revés).'
   FinTarjeta $t
   Fuerte $h 'Si todo cuadra, ya puedes entregar el reporte. Si algo no cuadra, corrígelo en tu control o avisa a Comisiones, y vuelve a generar.' $VERDE
   Instructivo @(
@@ -704,6 +703,8 @@ function ActualizarBotones {
   }
 }
 function Mostrar($i) {
+  # primero se regresa el scroll arriba: si se arma la pantalla con el panel desplazado, todo queda recorrido y con un hueco en blanco arriba
+  $centro.AutoScrollPosition = New-Object Drawing.Point(0, 0); $manual.AutoScrollPosition = New-Object Drawing.Point(0, 0)
   $script:paso = $i; $centro.SuspendLayout(); $manual.SuspendLayout(); Limpiar
   switch ($i) { 0 { Pantalla0 } 1 { Pantalla1 } 2 { Pantalla2 } 3 { Pantalla3 } 4 { Pantalla4 } 5 { Pantalla5 } }
   $centro.ResumeLayout(); $manual.ResumeLayout()
@@ -716,6 +717,17 @@ $btnCerrar.Add_Click({ $form.Close() })
 $form.Add_FormClosing({ param($s, $e) if ($script:corriendo) { [void][Windows.Forms.MessageBox]::Show('Espera a que termine el proceso antes de cerrar.', 'Trabajando', 'OK', 'Information'); $e.Cancel = $true } })
 $form.Add_FormClosed({ if ($script:letra) { subst "$($script:letra):" /D | Out-Null } })
 
+function AjustarPantalla {
+  # en laptops (1366x768, o 1920x1080 con escala 150%) la ventana no cabe: se acortan los paneles y la barra de botones sube, para que «Siguiente» siempre se vea
+  $wa = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+  $sobra = ($form.Height - $form.ClientSize.Height + 780) - $wa.Height
+  if ($sobra -le 0) { return }
+  $d = [Math]::Min($sobra + 4, 300)
+  $form.ClientSize = New-Object Drawing.Size(1240, (780 - $d))
+  $centro.Height -= $d; $manual.Height -= $d; $lateral.Height -= $d; $barra.Top -= $d
+  foreach ($c in @($lpie, $bMan)) { $c.Top = [Math]::Max(52 + $PASOS.Count * 50 + 6, $c.Top - $d) }
+  $form.Top = $wa.Top
+}
 # Modo de captura (solo para documentar): genera una imagen de cada paso sin mostrar la ventana
 if ($env:ASISTENTE_CAPTURA) {
   $form.Opacity = 0; $form.ShowInTaskbar = $false; $form.Show()
@@ -729,5 +741,6 @@ if ($env:ASISTENTE_CAPTURA) {
   [void](DialogoDesarrollo $null (Join-Path $env:ASISTENTE_CAPTURA 'dialogo_agregar.png'))
   $form.Close(); if ($script:letra) { subst "$($script:letra):" /D | Out-Null }; return
 }
+AjustarPantalla
 Mostrar 0
 [void]$form.ShowDialog()

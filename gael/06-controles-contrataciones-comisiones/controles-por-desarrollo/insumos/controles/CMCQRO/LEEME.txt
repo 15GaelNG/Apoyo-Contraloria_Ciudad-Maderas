@@ -1,1 +1,1 @@
-﻿Copia del control del especialista (habitacional y comercial). La llena el boton 0 desde la carpeta de controles del servidor (columna CARPETA_CONTROLES_SERVIDOR de DESARROLLOS.csv). Una subcarpeta por desarrollo.
+﻿Copia de los controles del especialista (habitacional y comercial, o uno por etapa). De cada control se copia el más reciente. La llena el asistente (paso 2) desde la carpeta de controles del servidor (columna CARPETA_CONTROLES_SERVIDOR de DESARROLLOS.csv). Una subcarpeta por desarrollo.

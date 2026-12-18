@@ -258,7 +258,8 @@ var VERSION_HUELLA_CRM_ = 'CRM2';
 
 /** true si los encabezados (ya normalizados) son los de la descarga del CRM Terrenos nuevo. */
 function esFormatoCrmNuevo_(enc) {
-  return enc.indexOf('ID') !== -1 && enc.indexOf('DESARROLLO') !== -1 && enc.indexOf('DISPERSION') !== -1;
+  return enc.indexOf('ID') !== -1 && enc.indexOf('DESARROLLO') !== -1 && enc.indexOf('DISPERSION') !== -1 &&
+    enc.indexOf('TIPO CREDITO') === -1;
 }
 
 function esHuellaCrmNuevo_(h) { return String(h).indexOf(VERSION_HUELLA_CRM_ + '|') === 0; }
@@ -312,6 +313,37 @@ function panelCrmNuevo_(t, nombreArchivo) {
   return ocho >= siete ? 'terrenosNormal' : 'terrenosNuevo';
 }
 
+/*
+ * CRM Casas nuevo (desde 16-dic-2026): https://crm-casas-app-634286126485.us-central1.run.app/comisiones/dispersion
+ * Comisiones > Dispersión, dos descargas con las mismas columnas:
+ *   - Esquema histórico (archivo "DISPERSION_ANTERIOR"): casas normal, comisión 8 %.
+ *   - Esquema vigente   (archivo "DISPERSION_MOTOR"):    casas panel nuevo, comisión 7 %.
+ * Columnas: ID (id lote-id cliente), PROYECTO, CONDOMINIO, LOTE, CLIENTE, ESTADO, DISPERSIÓN, TIPO CRÉDITO,
+ * MODALIDAD, ASESOR, GERENTE, SUBDIRECTOR, DIRECTOR, CONTRATACIÓN, PLAN DE VENTA, ID PLAN, FECHA APARTADO,
+ * COSTO CONSTRUCCIÓN, % COMISIÓN, COMISIÓN TOTAL, PAGADO, PENDIENTE, APLICADO NEODATA, FECHA ACTUALIZACIÓN, SEDE.
+ * Los nombres de archivo se parecen a los de terrenos, por eso casas/terrenos se distingue por las columnas
+ * (casas trae PROYECTO y TIPO CRÉDITO; terrenos trae DESARROLLO).
+ */
+function esFormatoCasasNuevo_(enc) {
+  // Desde el 17-dic-2026 el CRM Casas llama DESARROLLO a la columna que antes era PROYECTO; se aceptan las dos.
+  // Lo que distingue casas de terrenos es TIPO CRÉDITO (terrenos trae TIPO VENTA).
+  return enc.indexOf('ID') !== -1 && enc.indexOf('DISPERSION') !== -1 && enc.indexOf('TIPO CREDITO') !== -1 &&
+    (enc.indexOf('PROYECTO') !== -1 || enc.indexOf('DESARROLLO') !== -1) && enc.indexOf('ID LOTE') === -1;
+}
+
+/** Histórico (8 %) -> casasNormal; vigente (7 %) -> casasNuevo. Por nombre de archivo y, si no lo dice, por el % de comisión. */
+function panelCasasNuevo_(t, nombreArchivo) {
+  var n = norm_(nombreArchivo);
+  if (/ANTERIOR|HISTORIC/.test(n)) return 'casasNormal';
+  if (/MOTOR|VIGENTE/.test(n)) return 'casasNuevo';
+  var cPct = t.col('% COMISION'), ocho = 0, siete = 0;
+  t.filas.forEach(function (f) {
+    var pct = num_(f[cPct]);
+    if (pct >= 8) ocho++; else if (pct > 0) siete++;
+  });
+  return ocho >= siete ? 'casasNormal' : 'casasNuevo';
+}
+
 /** Comisión pendiente de la base (para la columna de EXCLUIDOS). */
 function pendiente_(g) {
   var v = num_(g(['PENDIENTE', 'IMPORTE COMISION PENDIENTE(S.E.)', 'IMPORTE COMISION PENDIENTE']));
@@ -328,6 +360,7 @@ function detectarPanel_(valores, nombreArchivo) {
   for (var r = 0; r < Math.min(8, valores.length); r++) {
     var enc = valores[r].map(norm_);
     var has = function (n) { return enc.indexOf(n) !== -1; };
+    if (esFormatoCasasNuevo_(enc)) return panelCasasNuevo_(tabla_(valores, 'TIPO CREDITO'), nombreArchivo);
     if (esFormatoCrmNuevo_(enc)) return panelCrmNuevo_(tabla_(valores, 'DESARROLLO'), nombreArchivo);
     if (!has('PROYECTO') || !has('ID LOTE')) continue;
     if (has('TIPO CREDITO')) return has('FECHA APARTADO') ? 'casasNuevo' : 'casasNormal';
@@ -381,6 +414,7 @@ function procesarAsignacion(entrada) {
       var plan = g('PLAN DE VENTA'), tipo = g('TIPO VENTA'), estado = g('ESTADO');
       var categoria = categoriaCrmNuevo_(g('DISPERSION'));
       var motivo = (estado !== '' && norm_(estado) !== 'LISTA') ? 'Estado: ' + estado : null;
+      if (!motivo && categoria === 'OOAM') motivo = 'Dispersión OOAM: no se asigna';
       motivo = motivo || motivoTerrenos_(cfg, tipo, plan, '', categoria === 'REDISPERSIÓN');
       var inc = revisarIncidencia_(incT, id, g('CLIENTE'), validarCliente);
       if (!motivo && inc.excluye) motivo = 'Incidencia: ' + inc.tipo;
@@ -478,9 +512,55 @@ function procesarAsignacion(entrada) {
     });
   }
 
-  /* --- Casas (8% normal y 7% nuevo) --- */
+  /*
+   * Casas con la descarga del CRM Casas nuevo (mismas columnas en los dos esquemas).
+   * grupo: 'C1' histórico 8 % / 'C2' vigente 7 %. En el vigente la incidencia también debe coincidir en cliente.
+   */
+  function procesarCasasNuevo(valores, grupo, panel, validarCliente) {
+    var t = tabla_(valores, 'TIPO CREDITO');
+    t.filas.forEach(function (f) {
+      var g = lector_(t, f), unico = String(g('ID')).trim(), partes = unico.split('-');
+      var id = idLote_(partes[0]);
+      if (id === null) return;
+      var idCliente = partes.length > 1 ? partes[1] : '';
+      var lt = loteCrmNuevo_(g('LOTE'));
+      var plan = g('PLAN DE VENTA'), estado = g('ESTADO');
+      var categoria = categoriaCrmNuevo_(g('DISPERSION'));
+      var motivo = (estado !== '' && norm_(estado) !== 'LISTA') ? 'Estado: ' + estado : null;
+      if (!motivo && categoria === 'OOAM') motivo = 'Dispersión OOAM: no se asigna';
+      if (!motivo && contieneAlguno_(plan, cfg.planesExcluidos)) motivo = 'Plan de venta excluido: ' + plan;
+      var inc = revisarIncidencia_(incC, id, g('CLIENTE'), validarCliente);
+      if (!motivo && inc.excluye) motivo = 'Incidencia: ' + inc.tipo;
+      var hue = huellaCrmNuevo_(g), ya = motivo ? null : reglaYaAsignado_(prev.casas, huellas, 'C', id, hue, hoy, g);
+      if (ya && ya.motivo) motivo = ya.motivo;
+      if (!motivo && vistosC[id]) motivo = 'Repetido en las bases de hoy';
+      if (motivo) return excluir(panel, id, lt.lote, g('CLIENTE'), plan, motivo, pendiente_(g));
+      vistosC[id] = true;
+      var notas = [];
+      if (lt.origen && norm_(lt.origen) !== norm_(lt.lote)) notas.push('Lote anterior: ' + lt.origen);
+      if (inc.nota) notas.push(inc.nota);
+      if (ya && ya.nota) notas.push(ya.nota);
+      candidatos.push({
+        grupo: grupo, panel: panel, categoria: categoria, tipo: 'C', id: id, huella: hue,
+        nota: notas.join(' · '),
+        orden: norm_(g(['PROYECTO', 'DESARROLLO'])) + '|' + norm_(lt.lote),
+        fila: [g(['PROYECTO', 'DESARROLLO']), g('CONDOMINIO'), lt.lote, unico, id, g('CLIENTE'), idCliente,
+          g('TIPO CREDITO'), g('MODALIDAD'), g('ASESOR'), '', g('GERENTE'), g('SUBDIRECTOR'), g('DIRECTOR'),
+          g('CONTRATACION'), plan, '']
+      });
+    });
+  }
+  function esCasasNuevo(valores) {
+    for (var r = 0; r < Math.min(8, valores.length); r++) if (esFormatoCasasNuevo_(valores[r].map(norm_))) return true;
+    return false;
+  }
+
+  /* --- Casas (8% histórico/normal y 7% vigente/nuevo) --- */
   [['casasNormal', 'CASAS NORMAL', 'C1', false], ['casasNuevo', 'CASAS NUEVO', 'C2', true]].forEach(function (p) {
     if (!entrada.paneles[p[0]]) return;
+    if (esCasasNuevo(entrada.paneles[p[0]])) {
+      return procesarCasasNuevo(entrada.paneles[p[0]], p[2], p[0] === 'casasNormal' ? 'CASAS HISTÓRICO 8%' : 'CASAS VIGENTE 7%', p[3]);
+    }
     var t = tabla_(entrada.paneles[p[0]], 'PROYECTO');
     t.filas.forEach(function (f) {
       var g = lector_(t, f), id = idLote_(g('ID LOTE'));
@@ -518,7 +598,8 @@ function procesarAsignacion(entrada) {
   personal.forEach(function (p) { totales[p] = 0; });
   var ordenGrupos = [['T1', 'NUEVA'], ['T1', 'NORMAL'], ['T1', 'PRIMERA DISPERSIÓN'], ['T1', 'REDISPERSIÓN'],
     ['T2', 'PRIMERA DISPERSIÓN'], ['T2', 'REDISPERSIÓN'],
-    ['C1', 'NUEVA'], ['C1', 'NORMAL'], ['C2', 'NUEVA'], ['C2', 'NORMAL']];
+    ['C1', 'NUEVA'], ['C1', 'NORMAL'], ['C1', 'PRIMERA DISPERSIÓN'], ['C1', 'REDISPERSIÓN'],
+    ['C2', 'NUEVA'], ['C2', 'NORMAL'], ['C2', 'PRIMERA DISPERSIÓN'], ['C2', 'REDISPERSIÓN']];
   // Cualquier otra categoría que traiga la base (ej. OOAM) se reparte al final de su grupo; nunca se pierde un lote.
   ['T1', 'T2', 'C1', 'C2'].forEach(function (gr) {
     candidatos.forEach(function (c) {
@@ -596,8 +677,8 @@ var DIAS_SEMANA_ = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viern
 var ETIQUETAS_PANEL_ = {
   terrenosNormal: 'Terrenos esquema histórico (8%)',
   terrenosNuevo: 'Terrenos esquema vigente (7%)',
-  casasNormal: 'Casas normal (8%)',
-  casasNuevo: 'Casas panel nuevo (7%)'
+  casasNormal: 'Casas esquema histórico (8%)',
+  casasNuevo: 'Casas esquema vigente (7%)'
 };
 
 var CONFIG_INICIAL_ = [
@@ -607,7 +688,7 @@ var CONFIG_INICIAL_ = [
   ['ID_ARCHIVO_INCIDENCIAS', '1d2kXr4mvCJeDMyhHWBov1Rhdx6_p62Fu', 'Archivo SEGUIMIENTO DE INCIDENCIAS COMISIONES (enlace o ID)'],
   ['HOJA_INCIDENCIAS_TERRENOS', 'INCIDENCIAS DE COMISIONES', 'Hoja de incidencias de terrenos (8% y 7%)'],
   ['HOJA_INCIDENCIAS_CASAS', 'INCIDENCIAS CASAS', 'Hoja de incidencias de casas (8% y 7%)'],
-  ['DIAS_HACIA_ATRAS', 5, 'Cuántas hojas de días anteriores se revisan para no repetir asignaciones'],
+  ['DIAS_HACIA_ATRAS', 2, 'Cuántas hojas de días anteriores se revisan para no repetir asignaciones'],
   ['DIAS_CONSERVAR_BASES', 4, 'Las carpetas de bases por día con más de estos días se mandan a la papelera al generar (se pueden recuperar 30 días desde la papelera)'],
   ['TIPOS_VENTA_PERMITIDOS', 'NORMAL, SIN DEFINIR', 'Solo estos tipos de venta se asignan (terrenos)'],
   ['PLANES_EXCLUIDOS', 'REESTRUCTURA, REUBICACION, MARKETING, MKTD, PARTICULAR', 'Si el plan de venta contiene alguno de estos textos, no se asigna. Agrega aquí los esquemas nuevos sin información'],
@@ -705,6 +786,7 @@ function panelEstado(fechaIso) {
         var f = it.next();
         if (/^TMP_ASIGNADOR_/.test(f.getName())) continue;
         var p = adivinarPanelPorNombre_(f.getName());
+        if (!p && (f.getMimeType() === MimeType.GOOGLE_SHEETS || /\.(xlsx|xls|csv)$/i.test(f.getName()))) p = panelDeArchivo_(f, temporales);
         if (p) encontradas[p] = f.getName(); else otros.push(f.getName());
       }
       r.carpeta = { nombre: carpeta.getName(), url: carpeta.getUrl() };
@@ -903,7 +985,7 @@ function generar_(hoy) {
         detallesExcluidos: lista_(cfg.DETALLES_EXCLUIDOS),
         closerSeAsigna: norm_(cfg.CLOSER_SE_ASIGNA) === 'SI',
         patronesRewards: lista_(cfg.PATRONES_MADERAS_REWARDS),
-        diasAtras: Number(cfg.DIAS_HACIA_ATRAS) || 5
+        diasAtras: Number(cfg.DIAS_HACIA_ATRAS) || 2
       }
     });
 
@@ -1329,13 +1411,25 @@ function nombresDeHojas_(f, temporales) {
 
 function adivinarPanelPorNombre_(nombre) {
   var n = norm_(nombre).replace(/_/g, ' ');
-  if (/DISPERSION.?ANTERIOR|HISTORIC/.test(n)) return 'terrenosNormal';
-  if (/DISPERSION.?MOTOR|VIGENTE/.test(n)) return 'terrenosNuevo';
+  // "dispersion-anterior" / "dispersion-motor" existen en terrenos y en casas: esos se reconocen por sus columnas (panelDeArchivo_).
+  if (/DISPERSION.?ANTERIOR|DISPERSION.?MOTOR|HISTORIC|VIGENTE/.test(n)) return null;
   if (n.indexOf('REPORTE COMISIONES') !== -1) return 'terrenosNormal';
   if (n.indexOf('COMISIONES DISPERSION PLANES') !== -1) return 'casasNuevo';
   if (n.indexOf('COMISIONES DISPERSION') !== -1) return 'casasNormal';
   if (n.indexOf('DISPERSION DE COMISIONES') !== -1) return 'terrenosNuevo';
   return null;
+}
+
+/** Panel de un archivo leyendo sus columnas (con caché por archivo y fecha de modificación). */
+function panelDeArchivo_(f, temporales) {
+  var cache = CacheService.getDocumentCache();
+  var clave = 'panel2_' + f.getId() + '_' + f.getLastUpdated().getTime();
+  var c = cache.get(clave);
+  if (c) return c === '-' ? null : c;
+  var p = null;
+  try { p = detectarPanel_(abrirComoSheets_(f.getId(), temporales).getSheets()[0].getDataRange().getValues(), f.getName()); } catch (e) {}
+  cache.put(clave, p || '-', 21600);
+  return p;
 }
 
 function leerBasesDeCarpeta_(carpeta, temporales) {

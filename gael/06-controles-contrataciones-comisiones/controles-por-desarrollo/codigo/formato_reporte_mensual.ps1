@@ -4,19 +4,19 @@ $ErrorActionPreference = 'Stop'
 $xl = New-Object -ComObject Excel.Application; $xl.Visible = $false; $xl.DisplayAlerts = $false
 function Titulo($ws, $rng, $txt) { $r = $ws.Range($rng); $r.Merge(); $r.Value2 = $txt; $r.HorizontalAlignment = -4108; $r.VerticalAlignment = -4108; $r.Font.Size = 18; $r.Font.Italic = $true; $r.Font.Underline = 2; $r.Interior.ThemeColor = 5; $r.Interior.TintAndShade = 0.6 }
 function Sub($ws, $celda, $txt) { $c = $ws.Range($celda); $c.Value2 = $txt; $c.Font.Bold = $true; $c.HorizontalAlignment = -4108 }
-function NA($ws, $celda) { $c = $ws.Range($celda); $c.Value2 = 'N/A'; $c.Font.Bold = $true; $c.Font.Color = 255 }
+function SinDatos($ws, $celda, $txt) { $c = $ws.Range($celda); $c.Value2 = $txt; $c.Font.Bold = $true; $c.Font.Italic = $true; $c.Font.Color = 8421504 }
 function Piv($wb, $ws, $tabla, $celda, $nombre, $uso, $esConteo) {
   $base = $wb.Worksheets | Where-Object { $_.ListObjects.Count -gt 0 -and $_.ListObjects.Item(1).Name -eq $tabla } | Select-Object -First 1
-  $lo = $base.ListObjects.Item(1); $hay = $false
-  if ($lo.ListRows.Count -gt 0) { foreach ($v in $lo.ListColumns.Item('USO').DataBodyRange.Value2) { if ($v -eq $uso) { $hay = $true } } }
-  if (-not $hay) { NA $ws $celda; return 0 }
+  $lo = $base.ListObjects.Item(1); $n = 0
+  if ($lo.ListRows.Count -gt 0) { $n = [int]$xl.WorksheetFunction.CountIf($lo.ListColumns.Item('USO').DataBodyRange, $uso) }
+  if ($n -eq 0) { SinDatos $ws $celda $(if ($esConteo) { "Sin contratos firmados en $Mes $Anio" } else { "Sin comisiones pagadas en $Mes $Anio" }); return 0 }
   $pc = $wb.PivotCaches().Create(1, $tabla, 6); $pt = $pc.CreatePivotTable($ws.Range($celda), $nombre, $true, 6)
   $f = $pt.PivotFields('USO'); $f.Orientation = 3; $f.CurrentPage = $uso
   $campoSede = $(if ($esConteo) { 'SEDE REPORTE' } else { 'SEDE' })
   $pt.PivotFields($campoSede).Orientation = 1
-  if ($esConteo) { $null = $pt.AddDataField($pt.PivotFields('LOTE'), 'Contratos firmados', -4112) }
+  if ($esConteo) { $null = $pt.AddDataField($pt.PivotFields('LOTE'), 'Cuenta de contratos firmados', -4112) }
   else { $pt.PivotFields('VALIDACION').Orientation = 2; $d = $pt.AddDataField($pt.PivotFields('MONTO'), 'Comisión', -4157); $d.NumberFormat = '$#,##0.00' }
-  $pt.CompactLayoutRowHeader = 'SEDE'; if (-not $esConteo) { $pt.CompactLayoutColumnHeader = ('VALIDACI' + [char]0x00D3 + 'N') }
+  $pt.CompactLayoutRowHeader = $(if ($esConteo) { 'Sede' } else { 'SEDE' }); if (-not $esConteo) { $pt.CompactLayoutColumnHeader = ('VALIDACI' + [char]0x00D3 + 'N') }
   $pt.TableStyle2 = 'PivotStyleLight16'
   return $pt
 }
@@ -28,7 +28,7 @@ try {
   Sub $wc 'C6' 'HABITACIONAL'; Sub $wc 'H6' 'COMERCIAL'
   $p1 = Piv $wb $wc 'tblBaseContratados' 'B9' 'ptContHab' 'HABITACIONAL' $true
   $p2 = Piv $wb $wc 'tblBaseContratados' 'G9' 'ptContCom' 'COMERCIAL' $true
-  $tot = 0; foreach ($p in @($p1, $p2)) { if ($p -isnot [int]) { $tot += [double]$p.GetPivotData('Contratos firmados').Value2 } }
+  $tot = 0; foreach ($p in @($p1, $p2)) { if ($p -isnot [int]) { $tot += [double]$p.GetPivotData('Cuenta de contratos firmados').Value2 } }
   $wc.Range('G20').Value2 = 'TOTAL'; $wc.Range('G20').Font.Bold = $true; $wc.Range('G20').Font.Size = 14; $wc.Range('G20').Font.Color = 255; $wc.Range('G20').HorizontalAlignment = -4152
   $ct = $wc.Range('H20')
   $ct.Value2 = [double]$tot
@@ -37,7 +37,7 @@ try {
   $ct.Font.Underline = 2
   $ct.Font.Size = 14
   $ct.HorizontalAlignment = -4108
-  $wc.Columns.Item('B').ColumnWidth = 28; $wc.Columns.Item('G').ColumnWidth = 28; $wc.Range('C:F').ColumnWidth = 16; $wc.Range('H:K').ColumnWidth = 16
+  $wc.Columns.Item('B').ColumnWidth = 28; $wc.Columns.Item('G').ColumnWidth = 28; $wc.Range('C:F').ColumnWidth = 16; $wc.Range('H:K').ColumnWidth = 16; $wc.Columns.Item('C').ColumnWidth = 27; $wc.Columns.Item('H').ColumnWidth = 27
   # ---- COMISIONES
   $wm = $wb.Worksheets.Item(2)
   Titulo $wm 'B2:M4' ("COMISIONES $Mes $Anio $Desarrollo")

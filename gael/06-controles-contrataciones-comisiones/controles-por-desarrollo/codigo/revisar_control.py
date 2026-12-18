@@ -2,7 +2,7 @@
 # Uso: python revisar_control.py <archivo1> [<archivo2> ...]   ->  una línea por archivo: ESTADO|mensaje
 import sys, os, unicodedata, warnings
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from control_columnas import columnas_pago
+from control_columnas import columnas_pago, es_encabezado_lote
 warnings.filterwarnings('ignore')
 PAGO = ('INTERNOMEX', 'RESGUARDO', 'CASAS PREMIUM', 'UPGRADE', 'WOOD CITY', 'REWARDS', 'GASTON', 'COMISION', 'PAGO')
 def norm(s):
@@ -24,7 +24,7 @@ def revisar(f):
         wb = openpyxl.load_workbook(f, read_only=True, data_only=True); hojas = wb.sheetnames
         rows = [list(r) for r in wb.worksheets[0].iter_rows(min_row=1, max_row=20, values_only=True)]; wb.close()
     cp = any(norm(h) == 'COMISIONES PAGADAS' for h in hojas)
-    hi = next((i for i, r in enumerate(rows) if any(norm(x) in ('LOTE INVENTARIO', 'LOTE SISTEMA') for x in r if x is not None)), None)
+    hi = next((i for i, r in enumerate(rows) if any(es_encabezado_lote(x) for x in r if x is not None)), None)
     if hi is None:
         if cp: return 'no', 'Lleva los pagos en la hoja COMISIONES PAGADAS. Este formato todavía no es compatible; se está adaptando.'
         return 'no', 'No encontré la columna LOTE INVENTARIO / LOTE SISTEMA en la primera hoja. Revisa que sea el control vigente.'

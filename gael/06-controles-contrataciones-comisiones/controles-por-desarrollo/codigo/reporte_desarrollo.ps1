@@ -1,4 +1,4 @@
-﻿# 2. REPORTE MENSUAL POR DESARROLLO (formato del especialista) + comparacion contra el reporte que entrego
+﻿# 2. REPORTE MENSUAL POR DESARROLLO (formato del especialista)
 $ErrorActionPreference = 'Continue'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8; $env:PYTHONIOENCODING = 'utf-8'
 $baseReal = Split-Path -Parent $PSScriptRoot
@@ -31,17 +31,15 @@ $MESES = 'ENERO','FEBRERO','MARZO','ABRIL','MAYO','JUNIO','JULIO','AGOSTO','SEPT
 $anio = $mes.Substring(0,4); $nm = $MESES[[int]$mes.Substring(5,2) - 1]
 $faltan = RevisarCRM $des
 if ($faltan.Count -gt 0) { Write-Host 'Faltan descargas del CRM (ver LEEME, paso 2):' -ForegroundColor Red; $faltan | ForEach-Object { Write-Host "  $_" -ForegroundColor Red }; Fin 1 }
-Write-Host '[1/4] Leyendo validaciones (solo las que cambiaron)...' -ForegroundColor Yellow
+Write-Host '[1/3] Leyendo validaciones (solo las que cambiaron)...' -ForegroundColor Yellow
 python (Join-Path $base 'codigo\preparar_insumos.py') validaciones
 if ($LASTEXITCODE -ne 0) { Write-Host 'Hubo un error. Revise el mensaje de arriba.' -ForegroundColor Red; Fin 1 }
-Write-Host "[2/4] Armando el reporte de $des $nm $anio y comparando contra el especialista..." -ForegroundColor Yellow
+Write-Host "[2/3] Armando el reporte de $des $nm $anio ..." -ForegroundColor Yellow
 python (Join-Path $base 'codigo\reporte_desarrollo.py') $des $mes
 if ($LASTEXITCODE -ne 0) { Write-Host 'Hubo un error. Revise el mensaje de arriba.' -ForegroundColor Red; Fin 1 }
 $rep = Join-Path $base "reportes\REPORTE MENSUAL $des $nm $anio.xlsx"
-Write-Host '[3/4] Dando formato (tablas dinamicas CONTRATADOS y COMISIONES)...' -ForegroundColor Yellow
+Write-Host '[3/3] Dando formato (tablas dinamicas CONTRATADOS y COMISIONES)...' -ForegroundColor Yellow
 & powershell -ExecutionPolicy Bypass -NoProfile -File (Join-Path $base 'codigo\formato_reporte_mensual.ps1') $rep $des $nm $anio
-Write-Host '[4/4] Tabla dinamica de comparacion...' -ForegroundColor Yellow
-& powershell -ExecutionPolicy Bypass -NoProfile -File (Join-Path $base 'codigo\comparacion_entregado.ps1') $rep
 Write-Host ''; Write-Host 'LISTO.' -ForegroundColor Green
 Write-Host "  Reporte: $(Join-Path $baseReal "reportes\REPORTE MENSUAL $des $nm $anio.xlsx")"
 Fin 0

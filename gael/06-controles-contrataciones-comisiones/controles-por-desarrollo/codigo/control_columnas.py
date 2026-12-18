@@ -54,25 +54,67 @@ def _filas(ruta):
 
 def _fecha(x):
     if isinstance(x, (int, float)) and 30000 < x < 60000: return pd.Timestamp('1899-12-30') + pd.Timedelta(days=int(x))
-    if hasattr(x, 'year'): return pd.Timestamp(x)
+    if hasattr(x, 'year'):
+        return pd.Timestamp(x.year, x.month, x.day) if 1990 <= x.year <= 2100 else pd.NaT   # fechas con error de captura (ej. 3036) se ignoran
+    if isinstance(x, str):
+        m = re.match(r'^\s*(\d{1,2})[/\-.](\d{1,2})[/\-.](\d{2,4})', x)
+        if m:
+            d, mo, y = map(int, m.groups()); y += 2000 if y < 100 else 0
+            try: return pd.Timestamp(y, mo, d) if 1990 <= y <= 2100 else pd.NaT
+            except Exception: return pd.NaT
+        m = re.match(r'^\s*(\d{4})-(\d{1,2})-(\d{1,2})', x)
+        if m:
+            try: return pd.Timestamp(*map(int, m.groups()))
+            except Exception: return pd.NaT
     return pd.NaT
+
+COLS_VENTAS = ['FILA_CONTROL', 'LOTE', 'CLIENTE', 'REFERENCIA', 'SEDE_CONTROL', 'ESTATUS_CONTROL', 'FECHA_ESTATUS15_CONTROL']
+COLS_PAGOS = ['FILA_CONTROL', 'COL', 'LOTE', 'SEDE_CONTROL', 'COLUMNA_CONTROL', 'MONTO']
+
+def leer_o_vacio(ruta, memoria_dir=None, avisos=None):
+    """Como leer(), pero si el archivo no tiene el formato de control devuelve tablas vacías (y deja el aviso en la lista avisos)."""
+    try: return leer(ruta, memoria_dir)
+    except Exception as e:
+        if avisos is not None: avisos.append(f'No pude leer el control «{os.path.basename(ruta)}»: {e}')
+        print(f'  ⚠ No pude leer el control «{os.path.basename(ruta)}»; se omite. ({e})', flush=True)
+        V = pd.DataFrame(columns=COLS_VENTAS); V['FECHA_ESTATUS15_CONTROL'] = pd.to_datetime(V.FECHA_ESTATUS15_CONTROL)
+        P = pd.DataFrame(columns=COLS_PAGOS).astype({'FILA_CONTROL': 'int64', 'COL': 'int64', 'MONTO': 'float64'})
+        return (V, P, '', pd.DataFrame({'COL': pd.Series(dtype='int64'), 'COLUMNA_CONTROL': pd.Series(dtype=object), 'ARRIBA': pd.Series(dtype=object)}))
+
+CODIGO_CRM = re.compile(r'^[A-Z]{2,}[A-Z0-9]*-[A-Z0-9Ñ]+-[A-Z0-9]+')
+
+def es_encabezado_lote(x):
+    n = norm(x)
+    return n in ('LOTE INVENTARIO', 'LOTE SISTEMA') or n.startswith('LOTE (20')
+
+def columna_lote(h, muestra):
+    """De las columnas que se llaman LOTE…, la que trae la clave del CRM (CMPYUC-ALEH-001); en empate, LOTE INVENTARIO / LOTE SISTEMA."""
+    cand = [j for j, x in enumerate(h) if x.startswith('LOTE')]
+    if not cand: return None
+    def puntos(j):
+        n = sum(1 for r in muestra if j < len(r) and isinstance(r[j], str) and CODIGO_CRM.match(r[j].strip().upper()))
+        return (n, h[j] in ('LOTE INVENTARIO', 'LOTE SISTEMA'))
+    return max(cand, key=puntos)
 
 def leer(ruta, memoria_dir=None):
     firma = (os.path.basename(ruta), os.path.getsize(ruta), int(os.path.getmtime(ruta)))
-    mem = os.path.join(memoria_dir, 'memoria_ctl4_' + re.sub(r'[^A-Za-z0-9]+', '_', os.path.basename(ruta)) + '.pkl') if memoria_dir else None
+    mem = os.path.join(memoria_dir, 'memoria_ctl7_' + re.sub(r'[^A-Za-z0-9]+', '_', os.path.basename(ruta)) + '.pkl') if memoria_dir else None
     if mem and os.path.exists(mem):
-        k, datos = pd.read_pickle(mem)
-        if k == firma: return datos
+        try:
+            k, datos = pd.read_pickle(mem)
+            if k == firma: return datos
+        except Exception: pass
     hoja, rows = _filas(ruta)
-    hi = next((i for i, r in enumerate(rows[:20]) if any(norm(x) in ('LOTE INVENTARIO', 'LOTE SISTEMA') for x in r if x is not None)), None)
+    hi = next((i for i, r in enumerate(rows[:20]) if any(es_encabezado_lote(x) for x in r if x is not None)), None)
     if hi is None:
         raise ValueError(f'No encontré la columna "LOTE INVENTARIO" ni "LOTE SISTEMA" en las primeras 20 filas de la hoja "{hoja}" de {os.path.basename(ruta)}. '
                          'Este control está armado de otra forma (por ejemplo, con hoja COMISIONES PAGADAS); avisa a Control Interno para adaptarlo.')
     h = [norm(x) for x in rows[hi]]
     col = lambda *n: buscar_col(h, *n)
-    cL = col('LOTE INVENTARIO', 'LOTE SISTEMA')
+    cL = columna_lote(h, rows[hi + 1:hi + 400])
     # si el control tiene la columna con la nomenclatura nueva del CRM (ej. «LOTE NUEVO INVENTARIO 2025»), se usa esa y, si está vacía, la anterior
-    cN = next((k for k, x in enumerate(h) if x.startswith('LOTE NUEVO')), None); cS = col('SEDE'); cE = col('ESTATUS'); cF = col('FECHA CONTRATACION SISTEMA (ESTATUS 15)', 'ESTATUS 15')
+    cN = next((k for k, x in enumerate(h) if x.startswith('LOTE NUEVO')), None); cS = col('SEDE'); cE = col('ESTATUS'); cF = next((k for k, x in enumerate(h) if 'FECHA' in x and 'ESTATUS 15' in x), None); cF = cF if cF is not None else col('ESTATUS 15')
+    if cS is None: cS = col('PLAZA')
     cC = col('CLIENTE'); cR = col('REFERENCIA BANCARIA', 'REFERENCIA')
     pago_cols = columnas_pago(h)
     ventas, pagos = [], []
@@ -92,6 +134,9 @@ def leer(ruta, memoria_dir=None):
                 pagos.append({'FILA_CONTROL': i, 'COL': j, 'LOTE': lote, 'SEDE_CONTROL': g(cS), 'COLUMNA_CONTROL': str(rows[hi][j]).strip(), 'MONTO': round(float(v), 2)})
     cols = pd.DataFrame({'COL': pago_cols, 'COLUMNA_CONTROL': [str(rows[hi][j]).strip() for j in pago_cols],
                          'ARRIBA': [[rows[k][j] if j < len(rows[k]) else None for k in range(hi)] for j in pago_cols]})
-    datos = (pd.DataFrame(ventas), pd.DataFrame(pagos), hoja, cols)
+    cols['COL'] = cols.COL.astype('int64')
+    V = pd.DataFrame(ventas, columns=COLS_VENTAS); V['FECHA_ESTATUS15_CONTROL'] = pd.to_datetime(V.FECHA_ESTATUS15_CONTROL, errors='coerce')
+    P = pd.DataFrame(pagos, columns=COLS_PAGOS).astype({'FILA_CONTROL': 'int64', 'COL': 'int64', 'MONTO': 'float64'})
+    datos = (V, P, hoja, cols)
     if mem: pd.to_pickle((firma, datos), mem)
     return datos

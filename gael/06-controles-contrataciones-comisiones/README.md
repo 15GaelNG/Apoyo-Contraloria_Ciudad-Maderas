@@ -100,4 +100,4 @@ Las carpetas `insumos/`, `salida/` y `trabajo/` y el `DESARROLLOS.csv` con datos
 
 ## Sistemas
 
-CRM Terrenos (`maderascrm.gphsis.com`; migración en curso a `crmterrenos.gphsis.com`) · CRM Casas · Carpetas de red de Contraloría.
+CRM Terrenos nuevo (`crmterrenos.gphsis.com`; las 4 bases se bajan con el favorito Descargas CRM v6 › *Bases para Controles*, con los encabezados anteriores; `crm_nuevo.py` también traduce los Excel exportados del CRM nuevo) · CRM Casas · Carpetas de red de Contraloría.

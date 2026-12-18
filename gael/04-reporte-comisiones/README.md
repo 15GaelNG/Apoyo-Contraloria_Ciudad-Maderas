@@ -4,7 +4,7 @@ Libro de Excel con macros que arma el **Reporte mensual de Validación de Comisi
 
 | | |
 |---|---|
-| **Tecnología** | Excel VBA (`.xlsm`) · Python + pywin32 (constructor) · `.bat` de un clic · favorito Descargas CRM v5 |
+| **Tecnología** | Excel VBA (`.xlsm`) · Python + pywin32 (constructor) · `.bat` de un clic · favorito Descargas CRM v6 (CRM Terrenos nuevo, desde 18-dic-2026; ver proyecto 03) |
 | **Archivos** | `vba/*.bas` (6 módulos) · `scripts/construir.py` · `Abrir Reporte de Comisiones.bat` · `descargas-crm/` |
 | **Usuario** | Especialista del Reporte de Comisiones (respaldo: Coordinación) |
 | **Manual** | `MU Sistema Reporte de Comisiones.docx` |
@@ -56,7 +56,7 @@ Los `.bas` están en ANSI (Windows-1252), como los exporta Excel; el repositorio
 
 **Favorito de descargas (vigente):** abrir `descargas-crm/Instalar_Descargas_CRM_Reporte_de_Comisiones.html` (el mismo que va en la carpeta de entrega como *Instalar favorito Descargas CRM*) y arrastrar el botón a la barra de favoritos. Trae el módulo *Base para Reporte de Comisiones*: activos de todos los productos (Terrenos, Upgrade, Casas, Seguros, OOAM y Memorial) + historial de canceladas por pago, un Excel por año. Su código fuente es `descargas-crm/fuente/descargas_crm_reporte_comisiones.js`.
 
-`Instalar_Descargas_CRM_v5_Reporte.html` es la versión anterior (v5 completa, con Historial activos y Canceladas); se conserva como referencia.
+Desde el 18-12-2026 la base se baja con el favorito v6 (`gael/03-descargas-crm`), módulo *Base para Reporte de Comisiones*, del CRM Terrenos nuevo. `Instalar_Descargas_CRM_v5_Reporte.html` es la versión anterior (v5 completa, con Historial activos y Canceladas); se conserva como referencia.
 
 ## Historial de cambios
 

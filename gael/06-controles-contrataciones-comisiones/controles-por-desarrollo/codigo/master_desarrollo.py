@@ -81,11 +81,11 @@ def armar(des):
     ven, e15, descargado = crm(des)
     # ---------------- PAGOS del control (histórico)
     hist, ver_cols, cal = [], [], []
-    for ruta in [cfg.get('control_hab'), cfg.get('control_com')]:
+    for ruta in list(cfg.get('controles') or []):
         if not ruta or not os.path.exists(ruta): continue
-        cv, cp, hoja, cols = control_columnas.leer(ruta, rutas.TRABAJO)
+        cv, cp, hoja, cols = control_columnas.leer_o_vacio(ruta, rutas.TRABAJO)
         # columnas de suma de varios cortes: se cuentan solo en las filas que NO tienen el detalle por corte de ese periodo
-        es_suma = cols.COLUMNA_CONTROL.map(norm).str.contains('SUMA|SUBTOTAL|ACUMULAD')
+        es_suma = pd.Series([bool(re.search('SUMA|SUBTOTAL|ACUMULAD', norm(x))) for x in cols.COLUMNA_CONTROL], index=cols.index, dtype=bool)
         subt = cols[es_suma].copy(); cols = fechas_columnas(cols[~es_suma])
         quitar = []
         for _, r in subt.iterrows():
@@ -134,7 +134,7 @@ def armar(des):
         if len(a): V_.append(a)
     A = pd.concat(V_, ignore_index=True) if V_ else pd.DataFrame()
     PV = pd.DataFrame({'FECHA_PAGO': A.FECHA_ARCHIVO.fillna(pd.to_datetime(A.FECHA_CORTE, errors='coerce')).fillna(A.YM.map(lambda t: pd.Timestamp(t[0], t[1], 1) + pd.offsets.MonthEnd(0))),
-                       'TIPO_VALIDACION': A.apply(tipo_validacion, axis=1), 'VALIDACION_ORIGINAL': A.VALIDACION,
+                       'TIPO_VALIDACION': [tipo_validacion(r) for _, r in A.iterrows()], 'VALIDACION_ORIGINAL': A.VALIDACION,
                        'LOTE': A.LOTE_L, 'CLIENTE': A.CLIENTE, 'SEDE': A.SEDE, 'PUESTO': A.PUESTO.map(lambda p: PMAP.get(norm(p), str(p).strip().title())),
                        'COMISIONISTA': A.USUARIO, 'MONTO': A.MONTO_PAGADO.round(2), 'COLUMNA_MONTO': A.COLUMNA_MONTO, 'ORIGEN': 'VALIDACIÓN ' + A.GRUPO,
                        'ARCHIVO_ORIGEN': A.ARCHIVO, 'FUENTE_FECHA': 'nombre del archivo de validación', 'ID_UNICO': A.ID_UNICO})
@@ -142,7 +142,7 @@ def armar(des):
     M = M[M.MONTO.fillna(0) != 0].copy()
     M['LOTE'] = M.LOTE.astype(str).str.strip().str.upper()
     M['USO'] = M.LOTE.map(uso_de_lote)
-    sedes = sede_control([cfg.get('control_hab'), cfg.get('control_com')]).combine_first(sede_de_venta(des, ven).map(limpia_sede))
+    sedes = sede_control(list(cfg.get('controles') or [])).combine_first(sede_de_venta(des, ven).map(limpia_sede))
     sedes = sedes[~sedes.index.duplicated()]
     M['SEDE'] = M.LOTE.map(sedes).fillna(M.SEDE.map(limpia_sede)).fillna('SIN ESPECIFICAR')
     M = M.sort_values(['FECHA_PAGO', 'LOTE']).reset_index(drop=True)
@@ -209,13 +209,13 @@ def armar(des):
         if pd.notna(r.PAGADO_CRM_SIN_EMPRESA) and abs(r.CONTROL_COMPARADO - r.PAGADO_CRM_SIN_EMPRESA) < 1: return 'CUADRA SIN LA PARTE DE EMPRESA'
         if abs(d) <= 0.02 * max(abs(r.PAGADO_CRM_COMPARABLE), 1): return 'DIFERENCIA MENOR (≤2%)'
         return 'CONTROL MENOR AL CRM' if d < 0 else 'CONTROL MAYOR AL CRM'
-    V['COMPARACION'] = V.apply(cmp, axis=1)
+    V['COMPARACION'] = pd.Series([cmp(r) for _, r in V.iterrows()], index=V.index, dtype=object)
     # fecha de contratación: FECHA DE CONTRATADO de Lotes contratados (= Estatus 15); si la venta no viene en esa descarga,
     # la "Fecha Contratación Sistema (Estatus 15)" del control del especialista
     e15_ctl = []
-    for ruta in [cfg.get('control_hab'), cfg.get('control_com')]:
+    for ruta in list(cfg.get('controles') or []):
         if ruta and os.path.exists(ruta):
-            cv = control_columnas.leer(ruta, rutas.TRABAJO)[0]
+            cv = control_columnas.leer_o_vacio(ruta, rutas.TRABAJO)[0]
             e15_ctl.append(cv.dropna(subset=['FECHA_ESTATUS15_CONTROL']).groupby('LOTE').FECHA_ESTATUS15_CONTROL.max())
     e15_ctl = pd.concat(e15_ctl).groupby(level=0).max() if e15_ctl else pd.Series(dtype='datetime64[ns]')
     V['FECHA_CONTRATADO_CRM'] = pd.to_datetime(V.get('LC · FECHA DE CONTRATADO'), errors='coerce')
@@ -231,7 +231,7 @@ def armar(des):
     V['TIPO_CONTRATO'] = g('LC · TIPO CONTRATO')
     ref = V['REFERENCIA'] if 'REFERENCIA' in V else pd.Series(index=V.index, dtype=object)
     V['REFERENCIA'] = ref.combine_first(V['LC · REFERENCIA']) if 'LC · REFERENCIA' in V else ref
-    sedes = sede_control([cfg.get('control_hab'), cfg.get('control_com')]).combine_first(sede_de_venta(des, ven).map(limpia_sede))
+    sedes = sede_control(list(cfg.get('controles') or [])).combine_first(sede_de_venta(des, ven).map(limpia_sede))
     sedes = sedes[~sedes.index.duplicated()]
     V['SEDE'] = V.LOTE.map(sedes).fillna(V.get('LC · SEDE').map(limpia_sede) if 'LC · SEDE' in V else None).fillna('SIN ESPECIFICAR')
     V['USO'] = V.LOTE.map(uso_de_lote)
@@ -249,9 +249,9 @@ def armar(des):
     # ---------------- VERIFICACION: validaciones contra columnas del control (meses con ambos)
     ver = []
     for (y, m) in meses_val:
-        for ruta in [cfg.get('control_hab'), cfg.get('control_com')]:
+        for ruta in list(cfg.get('controles') or []):
             if not ruta or not os.path.exists(ruta): continue
-            cv, cp, hoja, cols = control_columnas.leer(ruta, rutas.TRABAJO)
+            cv, cp, hoja, cols = control_columnas.leer_o_vacio(ruta, rutas.TRABAJO)
             cols = fechas_columnas(cols)
             mm = cols.COLUMNA_CONTROL.map(mes_en_texto)
             cols['M'] = [a for a, b in mm]; cols['Y'] = [b for a, b in mm]
@@ -269,8 +269,8 @@ def armar(des):
     COLS = pd.concat(ver_cols, ignore_index=True)[['CONTROL', 'COL', 'COLUMNA_CONTROL', 'TIPO_VALIDACION', 'FECHA_PAGO', 'FUENTE_FECHA']]
     COLS = COLS.rename(columns={'COL': 'NUM_COLUMNA', 'COLUMNA_CONTROL': 'ENCABEZADO EN EL CONTROL', 'FECHA_PAGO': 'FECHA ASIGNADA'})
     cal += [('Pagos en la base (histórico del control + validaciones)', len(PAG), f'{PAG.MONTO.sum():,.2f}'),
-            ('Pagos tomados del histórico del control', int(PAG.ORIGEN.str.startswith('HISTÓRICO').sum()), f'Hasta {corte - pd.Timedelta(days=1):%d/%m/%Y}'),
-            ('Pagos tomados de los archivos de validación', int(PAG.ORIGEN.str.startswith('VALIDACIÓN').sum()), f'Desde {corte:%d/%m/%Y}; traen el desglose por puesto'),
+            ('Pagos tomados del histórico del control', int(PAG.ORIGEN.astype(str).str.startswith('HISTÓRICO').sum()), f'Hasta {corte - pd.Timedelta(days=1):%d/%m/%Y}'),
+            ('Pagos tomados de los archivos de validación', int(PAG.ORIGEN.astype(str).str.startswith('VALIDACIÓN').sum()), f'Desde {corte:%d/%m/%Y}; traen el desglose por puesto'),
             ('Ventas en el CRM (vigentes + canceladas)', len(VEN), 'Comisiones › Activas, Liquidadas y Canceladas'),
             ('Pagos de lotes sin venta con comisión en el CRM', int((PAG.COMO_SE_ASIGNO_A_LA_VENTA == 'Lote sin venta con comisión en el CRM').sum()), f"{PAG[PAG.COMO_SE_ASIGNO_A_LA_VENTA == 'Lote sin venta con comisión en el CRM'].MONTO.sum():,.2f}"),
             ('Pagos de ventas anteriores que no están en el CRM (pagados antes del apartado de la venta registrada)', int((PAG.COMO_SE_ASIGNO_A_LA_VENTA == 'Pago de una venta anterior que no está en el CRM').sum()), f"{PAG[PAG.COMO_SE_ASIGNO_A_LA_VENTA == 'Pago de una venta anterior que no está en el CRM'].MONTO.sum():,.2f}"),
