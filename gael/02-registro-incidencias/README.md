@@ -31,6 +31,9 @@ El archivo de incidencias es un `.xlsx` en Drive que usan varias personas y que 
   - `INCIDENCIAS CASAS` → `RESUELTA CASAS` (casas)
 - Un disparador revisa el archivo **cada minuto**. Si cambió y lleva al menos `SEGUNDOS_SIN_EDICION` (15 s) sin que nadie lo toque (si alguien edita, espera hasta `ESPERA_MAXIMA_SEG` dentro de la misma corrida), mueve las filas marcadas.
 - Convierte una copia temporal a Google Sheets, hace los cambios, exporta a `.xlsx` y reemplaza el contenido del original (mismo enlace).
+- **Protección de encabezados (v1.1, 23-dic-2026):** en Terrenos, si alguien escribe encima de un encabezado, lo restaura con la lista `encabezados` de `CONFIG.PARES` y lo anota en la Bitácora. Si las columnas no coinciden (Terrenos o Casas), no mueve nada y registra el error.
+- La fecha de resolución se escribe como número de serie para que no dependa de la zona horaria (antes quedaba un día atrás).
+- `repararPendiente_` es un gancho opcional: solo corre si existe un archivo de reparación en el proyecto de Apps Script. No se incluye aquí porque lleva datos de incidencias.
 - Antes de guardar vuelve a revisar que nadie editó el archivo mientras corría; si alguien lo editó, no guarda y reintenta después.
 
 ## Instalación

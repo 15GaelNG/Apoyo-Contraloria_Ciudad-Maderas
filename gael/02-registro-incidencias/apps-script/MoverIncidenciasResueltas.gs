@@ -15,6 +15,9 @@
  *  - Antes de guardar hace un respaldo y vuelve a revisar que nadie haya editado el
  *    archivo mientras corría; si alguien lo editó, no guarda nada y reintenta después.
  *
+ *  - Si alguien escribe encima de un encabezado, lo restaura; si las columnas no coinciden,
+ *    no mueve nada y deja el error en la Bitácora.
+ *
  * Requisitos: Servicio avanzado "Drive API" (v3) activado.
  */
 
@@ -40,7 +43,13 @@ const CONFIG = {
       filaEncabezado: 2,
       alias: {},                               // destino -> origen cuando el nombre cambia
       excluir: [],                             // columnas destino que se dejan vacías
-      fechaResolucion: 'FECHA DE RESOLUCION'   // se llena con la fecha del día si está vacía
+      fechaResolucion: 'FECHA DE RESOLUCION',  // se llena con la fecha del día si está vacía
+      // Encabezados correctos (A a N), iguales en las dos pestañas. Si alguien escribe encima
+      // de uno, el script lo restaura y mueve el dato por su posición, sin perderlo.
+      encabezados: ['FECHA DE CAPTURA', 'NOMBRE', 'PROYECTO', 'CONDOMINIO', 'LOTE', 'ID LOTE', 'CLIENTE',
+        'ÁREA RESPONSABLE DE INCIDENCIA', 'TIPO DE INCIDENCIA', 'DESCRIPCIÓN DE INCIDENCIA',
+        'COMENTARIOS DE INCIDENCIA', 'FECHA REPORTADA A ADMINISTRACIÓN', 'FECHA DE RESOLUCION',
+        'ESTATUS DE INCIDENCIA']
     },
     {
       nombre: 'CASAS',
@@ -132,6 +141,8 @@ function revisarIncidencias_(forzar) {
   if (!lock.tryLock(5000)) return;
   try {
     const props = PropertiesService.getScriptProperties();
+    // Reparación única del 23/12/2026 (ver Reparacion_20261223.gs).
+    if (typeof repararPendiente_ === 'function' && repararPendiente_(props)) return;
     let meta = obtenerMeta_();
 
     if (!forzar) {
@@ -230,7 +241,7 @@ function moverResueltas_(ss, par) {
   if (!hO || !hD) throw new Error('No existe la pestaña ' + (!hO ? par.origen : par.destino));
   const hr = par.filaEncabezado;
 
-  const encO = encabezados_(hO, hr);
+  let encO = encabezados_(hO, hr);
   const colMarca = encO.indexOf(norm_(CONFIG.COLUMNA_MARCA));
   if (colMarca < 0) return [];                     // aún no se ha preparado el archivo
 
@@ -249,6 +260,10 @@ function moverResueltas_(ss, par) {
   const avisoVacias = vacias.map(function (i) { return { par: par.nombre, vacia: true, fila: hr + 1 + i }; });
   if (!marcadas.length) return avisoVacias;
 
+  // Si alguien escribió encima de un encabezado, se restaura antes de mover.
+  const avisoEnc = restaurarEncabezados_(hO, hr, par).concat(restaurarEncabezados_(hD, hr, par));
+  if (avisoEnc.length) encO = encabezados_(hO, hr);
+
   // Mapa columna destino -> columna origen (por nombre de encabezado)
   const encD = encabezados_(hD, hr);
   const excluir = par.excluir.map(norm_);
@@ -258,13 +273,14 @@ function moverResueltas_(ss, par) {
     if (!h || excluir.indexOf(h) >= 0) return -1;
     return encO.indexOf(alias[h] || h);
   });
+  validarMapa_(par, encO, encD, mapa, excluir, colMarca);   // si falta una columna, no se mueve nada
 
   const colFR = par.fechaResolucion ? encO.indexOf(norm_(par.fechaResolucion)) : -1;
-  const hoy = hoy_(ss);
+  const ponerFecha = [];                           // filas nuevas a las que se les pone la fecha de hoy
 
-  const nuevas = marcadas.map(function (i) {
-    const f = valores[i].slice();
-    if (colFR >= 0 && (f[colFR] === '' || f[colFR] === null)) f[colFR] = hoy;
+  const nuevas = marcadas.map(function (i, x) {
+    const f = valores[i];
+    if (colFR >= 0 && (f[colFR] === '' || f[colFR] === null)) ponerFecha.push(x);
     return mapa.map(function (j) { return j < 0 ? '' : f[j]; });
   });
 
@@ -301,6 +317,16 @@ function moverResueltas_(ss, par) {
     }
   }
 
+  // Fecha de resolución: se escribe como número de serie (días), que no depende de la zona
+  // horaria del archivo. Escrita como fecha quedaba a las 22:00 del día anterior.
+  if (ponerFecha.length) {
+    const colFRD = mapa.indexOf(colFR), serie = serieHoy_();
+    ponerFecha.forEach(function (x) {
+      hD.getRange(filaIni + x, colFRD + 1).setValue(serie).setNumberFormat('dd/mm/yyyy');
+    });
+    SpreadsheetApp.flush();
+  }
+
   // Borrar de abiertas, de abajo hacia arriba y en bloques contiguos
   const desc = marcadas.slice().sort(function (a, b) { return b - a; });
   let k = 0;
@@ -312,7 +338,7 @@ function moverResueltas_(ss, par) {
   }
 
   const iLote = encO.indexOf('LOTE'), iId = encO.indexOf('ID LOTE'), iCli = encO.indexOf('CLIENTE');
-  return avisoVacias.concat(marcadas.map(function (i, x) {
+  return avisoVacias.concat(avisoEnc, marcadas.map(function (i, x) {
     const f = valores[i];
     return {
       par: par.nombre, origen: par.origen, destino: par.destino,
@@ -376,11 +402,48 @@ function clave_(v) {
   return String(v);
 }
 
-/** Fecha de hoy (hora de México) a las 00:00 en la zona horaria real de la hoja,
- *  para que la celda siempre muestre el día correcto. */
-function hoy_(ss) {
-  const txt = Utilities.formatDate(new Date(), CONFIG.ZONA, 'yyyy-MM-dd');
-  return Utilities.parseDate(txt + ' 00:00:00', ss.getSpreadsheetTimeZone(), 'yyyy-MM-dd HH:mm:ss');
+/** Fecha de hoy en México como número de serie de hoja de cálculo (días desde 30/12/1899). */
+function serieHoy_() {
+  const p = ahora_('yyyy-MM-dd').split('-').map(Number);
+  return Math.round((Date.UTC(p[0], p[1] - 1, p[2]) - Date.UTC(1899, 11, 30)) / 86400000);
+}
+
+/** Regresa a su texto original los encabezados que alguien cambió. Devuelve los avisos. */
+function restaurarEncabezados_(hoja, fila, par) {
+  if (!par.encabezados) return [];
+  const actuales = encabezados_(hoja, fila);
+  const esperados = par.encabezados.map(norm_);
+  const avisos = [];
+  // Columnas insertadas, borradas o cambiadas de lugar: no se adivina, se detiene.
+  actuales.forEach(function (h, i) {
+    const j = esperados.indexOf(h);
+    if (j >= 0 && j !== i) {
+      throw new Error('En ' + hoja.getName() + ' la columna "' + h + '" cambió de lugar (está en ' +
+        columnaALetra_(i + 1) + '). No se movió nada.');
+    }
+  });
+  esperados.forEach(function (h, i) {
+    if (actuales[i] === h) return;
+    if (actuales[i] === norm_(CONFIG.COLUMNA_MARCA)) {
+      throw new Error('En ' + hoja.getName() + ' falta la columna "' + par.encabezados[i] + '". No se movió nada.');
+    }
+    hoja.getRange(fila, i + 1).setValue(par.encabezados[i]);
+    avisos.push({ par: par.nombre, aviso: 'Encabezado restaurado en ' + hoja.getName() + ' ' +
+      columnaALetra_(i + 1) + fila + ': decía "' + (actuales[i] || '') + '", debe decir "' + par.encabezados[i] + '"' });
+  });
+  return avisos;
+}
+
+/** Comprueba que ninguna columna con datos se quede sin copiar. Si falta alguna, detiene todo. */
+function validarMapa_(par, encO, encD, mapa, excluir, colMarca) {
+  const sinOrigen = encD.filter(function (h, i) { return h && excluir.indexOf(h) < 0 && mapa[i] < 0; });
+  const sinDestino = encO.filter(function (h, i) {
+    return h && i !== colMarca && excluir.indexOf(h) < 0 && mapa.indexOf(i) < 0;
+  });
+  if (sinOrigen.length || sinDestino.length) {
+    throw new Error('Los encabezados de ' + par.origen + ' y ' + par.destino + ' no coinciden (' +
+      sinOrigen.concat(sinDestino).join(', ') + '). Corrige el encabezado; no se movió nada.');
+  }
 }
 
 function ahora_(fmt) {
@@ -425,6 +488,9 @@ function registrarMovimientos_(logs) {
   const fecha = ahora_('dd/MM/yyyy HH:mm:ss');
   const filas = logs.filter(function (l) { return l.lote !== undefined; }).map(function (l) {
     return [fecha, l.par, l.origen, l.destino, l.filaOrigen, l.filaDestino, l.lote, l.idLote, l.cliente, 'MOVIDA'];
+  });
+  logs.forEach(function (l) {
+    if (l.aviso) filas.push([fecha, 'AVISO', '', '', '', '', '', '', '', l.aviso]);
   });
   if (filas.length) h.getRange(h.getLastRow() + 1, 1, filas.length, filas[0].length).setValues(filas);
 }
